@@ -1,0 +1,15 @@
+{
+  "device_id": "rack24",
+  "wifi_ssid": "YOUR_2_4_GHZ_WIFI",
+  "wifi_password": "YOUR_WIFI_PASSWORD",
+  "base_url": "http://192.168.1.100:8765",
+  "token": "REPLACE_WITH_PANTRY_TOKEN",
+  "allow_http": true,
+  "ca_file": "ca.der",
+  "max_pending": 64,
+  "lanes": [
+    {"id": 1, "data_pin": 18, "clock_pin": 17, "revision": 1, "baseline_g": 0, "unit_g": 250},
+    {"id": 2, "data_pin": 9, "clock_pin": 8, "revision": 1, "baseline_g": 0, "unit_g": 45},
+    {"id": 3, "data_pin": 7, "clock_pin": 6, "revision": 1, "baseline_g": 0, "unit_g": 330}
+  ]
+}

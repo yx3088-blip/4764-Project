@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#185b4e">
+  <title>Smart Pantry · Group 24</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/ui_state.js" defer></script>
+  <script src="/live_sensor.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="Smart Pantry home"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M5 5v23M27 5v23M5 14h22M5 25h22M9 5h5v9M18 3h5v11M10 19h5v6M19 18h4v7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Smart<br>Pantry</span></a>
+    <nav aria-label="Main navigation">
+      <button class="nav active" data-view="overview" aria-current="page">Overview</button>
+      <button class="nav" data-view="products">Products & labels</button>
+      <button class="nav" data-view="activity">Activity</button>
+      <button class="nav" data-view="settings">Preferences</button>
+    </nav>
+    <div class="sidebar-foot">Group 24 <span>AIoT · Fall 2026</span></div>
+  </aside>
+  <main id="main">
+    <header class="topbar"><span>Three lanes. A clearer pantry.</span><span id="connection" class="connection">Connecting…</span></header>
+    <div id="banner" class="banner" role="status" hidden></div>
+    <form id="auth" class="auth" hidden><h2>Connect to your rack</h2><label>Access token<input name="token" type="password" autocomplete="current-password" required></label><button>Connect</button></form>
+    <div id="content" hidden>
+      <div class="page-heading"><div><h1 id="page-title">Your pantry, at a glance.</h1><p id="page-subtitle">See what’s in stock. Confirm what you’ve enjoyed.</p></div><span id="mode" class="pill"></span></div>
+      <section id="view-overview" class="view">
+        <section id="usb-live" class="usb-live" aria-labelledby="usb-heading" lang="zh-CN" hidden>
+          <div class="section-heading"><h2 id="usb-heading">USB 实时传感器 <small>HX711 · Lane 1</small></h2><span id="usb-status" class="usb-status" role="status"></span></div>
+          <div class="usb-body">
+            <div>
+              <p class="usb-label">相对零点变化</p>
+              <div class="usb-reading"><strong id="usb-delta">—</strong> <span>千计数</span></div>
+              <p class="small">1 千计数 = 1,000 ADC counts。尚未校准为克。</p>
+              <dl class="usb-details"><div><dt>原始计数</dt><dd id="usb-raw">—</dd></div><div><dt>零点计数</dt><dd id="usb-baseline">—</dd></div></dl>
+            </div>
+            <figure class="usb-graph"><figcaption>最近 60 秒的变化 <span id="usb-scale"></span></figcaption>
+              <svg viewBox="0 0 560 104" preserveAspectRatio="none" role="img" aria-label="相对零点的传感器变化曲线">
+                <line x1="0" y1="52" x2="560" y2="52"></line>
+                <polyline id="usb-trace" points="" vector-effect="non-scaling-stroke"></polyline>
+              </svg><div class="usb-time"><span>−60 秒</span><span>最近样本</span></div>
+            </figure>
+          </div>
+          <div class="usb-controls"><button type="button" id="usb-zero" class="secondary" disabled>设为零点</button><span class="small">卸载并静置约 2 秒，再设置零点。</span></div>
+          <p id="usb-message" class="small"></p><p id="usb-feedback" class="small" role="status"></p>
+        </section>
+        <div class="section-heading"><h2>On the rack</h2><button class="text-button" data-view="products">Manage products <span aria-hidden="true">↗</span></button></div>
+        <div id="lanes" class="lanes"><p>Loading your rack…</p></div>
+        <div class="overview-grid">
+          <section class="review-panel"><div class="section-heading"><h2>Ready to review <span id="pending-count" class="count">0</span></h2><span class="small">Only confirmed food counts</span></div><div id="pending"></div></section>
+          <section class="nutrition-panel"><div class="section-heading"><h2>Daily intake</h2><label class="date-label"><span class="sr-only">Intake date</span><input id="day" type="date"></label></div><p class="small">Confirmed items · New York time</p><div id="totals" class="totals"></div><div id="chart"></div><div id="notices"></div></section>
+        </div>
+        <details id="simulator" class="simulator" hidden open><summary>Try the rack <span>Synthetic data · no hardware needed</span></summary><div class="sim-controls"><label>Lane<select id="sim-lane"><option value="1">1 · Cold brew</option><option value="2">2 · Oat bar</option><option value="3">3 · Sparkling tea</option></select></label><button data-sim="remove">Take one</button><button data-sim="add" class="secondary">Put one back / refill</button><button data-sim="noise" class="secondary">Test small noise</button><button id="offline" data-sim="offline" class="text-button">Go offline</button></div><p id="queue-status" class="small"></p></details>
+      </section>
+      <section id="view-products" class="view" hidden>
+        <div class="form-layout"><form id="product-form" class="form-panel">
+          <h2>Set up a lane</h2><p>Use one product per lane. Drain the device queue before changing a product or baseline.</p>
+          <label>Lane<select name="lane_id" id="product-lane"><option value="1">Lane 1</option><option value="2">Lane 2</option><option value="3">Lane 3</option></select></label>
+          <div class="photo-box"><label>Nutrition label photo<input type="file" id="photo" accept="image/jpeg,image/png" capture="environment"></label><button id="extract" type="button" class="secondary">Read label photo</button><p class="small">Sends this photo to Gemini when you click. Review the extracted values below.</p><p id="label-status" role="status"></p></div>
+          <label>Product name<input name="name" maxlength="80" required></label>
+          <div class="form-grid"><label>Packaged item weight (g)<input name="unit_g" type="number" min="20" max="5000" step=".01" required></label><label>Items currently on tray<input name="count" type="number" min="0" max="100" step="1" required></label></div>
+          <p class="small">Supports items of 20 g or more. Weigh a complete item, including packaging, separately from the label’s net food weight.</p>
+          <label>Label values are given<select name="basis"><option value="per_item">Per whole item / container</option><option value="per_serving">Per serving</option><option value="per_100g">Per 100 g</option></select></label>
+          <div class="form-grid"><label>Servings per whole item<input name="servings" type="number" min=".01" max="100" step=".01"></label><label>Net food weight (g)<input name="net_g" type="number" min=".01" max="5000" step=".01"></label></div>
+          <div class="form-grid thirds"><label>Energy (kcal)<input name="calories" type="number" min="0" max="10000" step=".01"></label><label>Sugar (g)<input name="sugar_g" type="number" min="0" max="10000" step=".01"></label><label>Caffeine (mg)<input name="caffeine_mg" type="number" min="0" max="10000" step=".01"></label></div>
+          <p class="small">Leave unlisted nutrients blank. A blank value stays unknown.</p>
+          <label class="check"><input name="reviewed" type="checkbox" required> I checked the label, units, packaged weight and current item count.</label>
+          <button type="submit">Save product & baseline</button>
+        </form><aside class="guide-panel"><h2>From label to daily total</h2><ol><li><strong>Read the label</strong><p>Enter its values or upload a clear photo.</p></li><li><strong>Check the serving basis</strong><p>Two servings per pack means twice the per-serving nutrition.</p></li><li><strong>Confirm when you eat</strong><p>Removing a product creates a review item. It does not add calories until you confirm.</p></li></ol><p>Changing a baseline increments the lane revision. In hardware mode, stop tray use and resync device configuration before continuing.</p></aside></div>
+      </section>
+      <section id="view-activity" class="view" hidden><div class="section-heading"><h2>Rack history</h2><button id="export" class="secondary">Export records</button></div><p class="small">Includes unresolved changes and the 500 most recent events. Export includes the full audit history.</p><div id="history" class="history"></div></section>
+      <section id="view-settings" class="view" hidden><form id="settings-form" class="form-panel narrow"><h2>Your reminders</h2><label>Caffeine cutoff · New York time<input name="caffeine_cutoff" type="time" required></label><label>Low-stock reminder at this many items<input name="low_stock" type="number" min="0" max="20" step="1" required></label><p>These are personal reminders. Caffeine totals include only confirmed items with a known label value.</p><button>Save preferences</button></form><section class="device-panel"><h2>Device activity</h2><div id="devices"></div><p class="small">Last event time is not a live heartbeat. Check the device serial console for current sensor and connection status.</p></section></section>
+      <footer>Smart Pantry Rack <span>Inventory + nutrition awareness</span></footer>
+    </div>
+  </main>
+  <dialog id="action-dialog" aria-labelledby="action-title"><form id="action-form"><div class="section-heading"><h2 id="action-title"></h2><button type="button" id="close-dialog" class="icon-button" aria-label="Close dialog">×</button></div><p id="action-description"></p><div id="action-fields"></div><p id="action-error" class="error" role="alert"></p><div class="dialog-actions"><button type="button" id="cancel-dialog" class="secondary">Cancel</button><button id="confirm-action">Confirm</button></div></form></dialog>
+</body>
+</html>

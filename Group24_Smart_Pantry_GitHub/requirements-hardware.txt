@@ -1,0 +1,3 @@
+# Optional computer-side tools; the web server itself uses only Python's standard library.
+mpremote
+esptool
