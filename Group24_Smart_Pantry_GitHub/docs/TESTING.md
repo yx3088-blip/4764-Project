@@ -48,7 +48,7 @@ Windows PowerShell：
 |---|---|---|
 | 取出与食用确认 | 点 **Take one**，截图；再点该条 **Confirm consumed**，保留默认 1 件，点弹窗 **Confirm** | 库存先从 4 降到 3，营养此时不变；确认食用后新增 15 kcal、0 g sugar、120 mg caffeine。留存确认前后截图与 Activity 记录。 |
 | 未食用放回 | 再点 **Take one**，不要确认食用；点 **Put one back / refill**，在新增记录上点 **Returned item**，选刚才的取出记录并 **Confirm** | 库存先 3→2，再 2→3；取出和放回关联，营养不增加。Activity 可见关联状态。 |
-| 低库存提醒 | **Preferences** 中将 **Low-stock reminder at this many items** 设为 3，点 **Save preferences**，回 Overview | Cold brew 在 3 件时显示 **Low stock**，提醒区域出现 low stock 文本。它是网页提醒，没有蜂鸣器、短信或系统推送。检查后可改回 1。 |
+| 低库存提醒 | **Preferences** 中将 **Low-stock reminder at this many items** 设为 3，点 **Save preferences**，回 Overview | Cold brew 在 3 件时显示 **Low stock**，提醒区域出现 low stock 文本。配置 ntfy 后，取出并达到阈值时，手机通知也会提示低库存。检查后可改回 1。 |
 | 咖啡因时间提醒 | **Preferences** 中把 **Caffeine cutoff · New York time** 设为 `00:00` 并保存，回 Overview | 出现 **Past your caffeine cutoff** 文本。判断依据是纽约当地时间，不是咖啡因剂量，也不要求先喝咖啡。检查后恢复原设置。 |
 | 模拟断线补传 | 点 **Go offline**，再点一次 **Take one**；记录队列数量和库存；点 **Reconnect & sync** | 离线时队列增加，网页库存暂不减少；重连后库存只减一次、出现一次取出记录，队列归零。截图队列前后状态；这不等同于真实 Wi-Fi 断网测试。处理该待确认记录后再改商品配置。 |
 | 小噪声 | 记录 Activity 和库存，点 **Test small noise** | 提示 **Small noise produced no stock event.**；库存和事件数量不变。 |
@@ -58,6 +58,18 @@ Windows PowerShell：
 | 可选照片识别 | 配好服务器 `GEMINI_API_KEY` 后，在 **Products & labels** 选择小于 1 MB 的 JPEG/PNG，再点 **Read label photo** | 返回可编辑草稿，仍需逐项核对并勾选后保存。缺 key 时手工录入仍可用。对照原包装记录识别错误；不要只凭请求成功写“识别准确”。 |
 
 营养区日期选当天，避免因为查看历史日期而误以为确认食用没有生效。标签 key 的设置方法见 [README](../README.md)。
+
+### 用实拍核对标签识别
+
+找至少三张清晰的包装图，覆盖按份、按 100 g，以及未标咖啡因的情况。拍照时同时保留营养表的列标题和单位。按 [README](../README.md#标签照片) 设置 `GEMINI_API_KEY` 后重启服务器，在 **Products & labels → Read label photo** 逐张测试并记录结果。
+
+| 核对项 | 通过条件 |
+|---|---|
+| 数值和单位 | 草稿的热量、糖与咖啡因与所选列一致，分别按 kcal、g 和 mg 比较。 |
+| 基准与换算 | 草稿选对每份或每 100 g；核对份数或净重后保存并确认一整件，每件营养与手算一致。 |
+| 未知与人工核对 | 未印咖啡因的样本该字段留空。上传只返回草稿，网页库存要到核对并保存后才改变。 |
+
+分别保留包装原图、保存前草稿和逐字段的实际结果。自动化测试使用模拟 Gemini 响应，可核对接口、字段和保存流程。真实识别效果按实拍结果记录。
 
 ## 3. USB 实时面板：需要真实开发板与 HX711
 

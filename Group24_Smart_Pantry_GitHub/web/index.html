@@ -52,7 +52,22 @@
         <div id="lanes" class="lanes"><p>Loading your rack…</p></div>
         <div class="overview-grid">
           <section class="review-panel"><div class="section-heading"><h2>Ready to review <span id="pending-count" class="count">0</span></h2><span class="small">Only confirmed food counts</span></div><div id="pending"></div></section>
-          <section class="nutrition-panel"><div class="section-heading"><h2>Daily intake</h2><label class="date-label"><span class="sr-only">Intake date</span><input id="day" type="date"></label></div><p class="small">Confirmed items · New York time</p><div id="totals" class="totals"></div><div id="chart"></div><div id="notices"></div></section>
+          <section class="nutrition-panel">
+            <div class="section-heading"><h2>Daily intake</h2><label class="date-label"><span class="sr-only">Intake date</span><input id="day" type="date"></label></div>
+            <p class="small">Confirmed items · New York time</p><div id="totals" class="totals"></div><div id="chart"></div>
+            <div class="intake-sources">
+              <h3 id="intake-source-heading">Intake by product</h3>
+              <p id="intake-source-empty" class="small">No intake has been confirmed for this date.</p>
+              <div id="intake-source-details" hidden>
+                <table aria-labelledby="intake-source-heading">
+                  <thead><tr><th scope="col">Product</th><th scope="col">Energy <small>kcal</small></th><th scope="col">Sugar <small>g</small></th><th scope="col">Caffeine <small>mg</small></th></tr></thead>
+                  <tbody id="intake-source-rows"></tbody>
+                </table>
+                <p class="small">Percentages are shares of the day’s known totals.</p>
+              </div>
+            </div>
+            <div id="notices"></div>
+          </section>
         </div>
         <details id="simulator" class="simulator" hidden open><summary>Try the rack <span>Synthetic data · no hardware needed</span></summary><div class="sim-controls"><label>Lane<select id="sim-lane"><option value="1">1 · Cold brew</option><option value="2">2 · Oat bar</option><option value="3">3 · Sparkling tea</option></select></label><button data-sim="remove">Take one</button><button data-sim="add" class="secondary">Put one back / refill</button><button data-sim="noise" class="secondary">Test small noise</button><button id="offline" data-sim="offline" class="text-button">Go offline</button></div><p id="queue-status" class="small"></p></details>
       </section>
@@ -60,7 +75,7 @@
         <div class="form-layout"><form id="product-form" class="form-panel">
           <h2>Set up a lane</h2><p>Use one product per lane. Drain the device queue before changing a product or baseline.</p>
           <label>Lane<select name="lane_id" id="product-lane"><option value="1">Lane 1</option><option value="2">Lane 2</option><option value="3">Lane 3</option></select></label>
-          <div class="photo-box"><label>Nutrition label photo<input type="file" id="photo" accept="image/jpeg,image/png" capture="environment"></label><button id="extract" type="button" class="secondary">Read label photo</button><p class="small">Sends this photo to Gemini when you click. Review the extracted values below.</p><p id="label-status" role="status"></p></div>
+          <div class="photo-box"><label>Nutrition label photo<input type="file" id="photo" accept="image/jpeg,image/png" capture="environment"></label><button id="extract" type="button" class="secondary">Read label photo</button><p id="label-config" class="small">Review the extracted values before saving.</p><p id="label-status" role="status"></p></div>
           <label>Product name<input name="name" maxlength="80" required></label>
           <div class="form-grid"><label>Packaged item weight (g)<input name="unit_g" type="number" min="20" max="5000" step=".01" required></label><label>Items currently on tray<input name="count" type="number" min="0" max="100" step="1" required></label></div>
           <p class="small">Supports items of 20 g or more. Weigh a complete item, including packaging, separately from the label’s net food weight.</p>
@@ -73,7 +88,23 @@
         </form><aside class="guide-panel"><h2>From label to daily total</h2><ol><li><strong>Read the label</strong><p>Enter its values or upload a clear photo.</p></li><li><strong>Check the serving basis</strong><p>Two servings per pack means twice the per-serving nutrition.</p></li><li><strong>Confirm when you eat</strong><p>Removing a product creates a review item. It does not add calories until you confirm.</p></li></ol><p>Changing a baseline increments the lane revision. In hardware mode, stop tray use and resync device configuration before continuing.</p></aside></div>
       </section>
       <section id="view-activity" class="view" hidden><div class="section-heading"><h2>Rack history</h2><button id="export" class="secondary">Export records</button></div><p class="small">Includes unresolved changes and the 500 most recent events. Export includes the full audit history.</p><div id="history" class="history"></div></section>
-      <section id="view-settings" class="view" hidden><form id="settings-form" class="form-panel narrow"><h2>Your reminders</h2><label>Caffeine cutoff · New York time<input name="caffeine_cutoff" type="time" required></label><label>Low-stock reminder at this many items<input name="low_stock" type="number" min="0" max="20" step="1" required></label><p>These are personal reminders. Caffeine totals include only confirmed items with a known label value.</p><button>Save preferences</button></form><section class="device-panel"><h2>Device activity</h2><div id="devices"></div><p class="small">Last event time is not a live heartbeat. Check the device serial console for current sensor and connection status.</p></section></section>
+      <section id="view-settings" class="view" hidden>
+        <form id="settings-form" class="form-panel narrow">
+          <h2>Your reminders</h2>
+          <label>Caffeine cutoff · New York time<input name="caffeine_cutoff" type="time" required></label>
+          <p class="small">Confirmed caffeine at or after the cutoff triggers a reminder.</p>
+          <div class="form-grid thirds">
+            <label>Daily caffeine limit (mg)<input name="caffeine_limit_mg" type="number" min="0" max="10000" step="1" aria-describedby="daily-limit-help"></label>
+            <label>Daily calorie limit (kcal)<input name="calorie_limit_kcal" type="number" min="0" max="100000" step="1" aria-describedby="daily-limit-help"></label>
+            <label>Daily sugar limit (g)<input name="sugar_limit_g" type="number" min="0" max="10000" step="1" aria-describedby="daily-limit-help"></label>
+          </div>
+          <p id="daily-limit-help" class="small">Leave a limit blank to turn off that alert. Limits use confirmed intake with known label values.</p>
+          <label>Low-stock reminder at this many items<input name="low_stock" type="number" min="0" max="20" step="1" required></label>
+          <button>Save preferences</button>
+        </form>
+        <section class="device-panel"><h2>Phone reminders</h2><p id="ntfy-status" role="status"></p><p class="small">Confirm consumption to send an intake summary. <span id="intake-push-status"></span></p><button id="ntfy-test" type="button" class="secondary" disabled>Send test notification</button><p id="ntfy-test-result" role="status"></p></section>
+        <section class="device-panel"><h2>Device activity</h2><div id="devices"></div><p class="small">Last event time is not a live heartbeat. Check the device serial console for current sensor and connection status.</p></section>
+      </section>
       <footer>Smart Pantry Rack <span>Inventory + nutrition awareness</span></footer>
     </div>
   </main>

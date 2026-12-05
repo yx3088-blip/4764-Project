@@ -3,9 +3,12 @@ import json
 import math
 import re
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+
+from .intake_insights import DAILY_LIMITS, build_intake_notification, limit_overages
 
 
 class Problem(Exception):
@@ -89,10 +92,34 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
 
 
+def intake_for_day(connection, day):
+    return [dict(event_id=row['event_id'],product=json.loads(row['product']),units=row['units'],consumed_at=row['consumed'])
+            for row in connection.execute('SELECT * FROM intake ORDER BY consumed DESC')
+            if nytime(row['consumed']).date().isoformat() == day]
+
+
+def intake_totals(intake):
+    totals = dict(calories=0,sugar_g=0,caffeine_mg=0,unknown_calories_items=0,unknown_sugar_items=0,unknown_caffeine_items=0)
+    for record in intake:
+        for key, missing in [('calories','unknown_calories_items'),('sugar_g','unknown_sugar_items'),('caffeine_mg','unknown_caffeine_items')]:
+            value = record['product']['per_item'][key]
+            totals[missing if value is None else key] += record['units'] if value is None else value*record['units']
+    return {key: round(value,2) for key,value in totals.items()}
+
+
+def intake_sources(intake):
+    groups = {}
+    for record in intake:
+        groups.setdefault(record['product']['name'], []).append(record)
+    return [dict(name=name,units=round(sum(record['units'] for record in groups[name]),2),
+                 totals=intake_totals(groups[name])) for name in sorted(groups,key=str.casefold)]
+
+
 class Store:
-    def __init__(self, path, demo=False):
+    def __init__(self, path, demo=False, notification_target=None):
         self.path = str(path)
         self.demo = demo
+        self.notification_target = notification_target
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as c:
             c.executescript('''
@@ -106,6 +133,12 @@ class Store:
                     received TEXT NOT NULL,related TEXT, UNIQUE(device,seq));
                 CREATE TABLE IF NOT EXISTS intake(event_id TEXT PRIMARY KEY,product TEXT NOT NULL,
                     units REAL NOT NULL,consumed TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS notification_outbox(event_id TEXT PRIMARY KEY REFERENCES events(id),
+                    target TEXT NOT NULL,title TEXT NOT NULL,message TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,send_after REAL NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS intake_outbox(event_id TEXT PRIMARY KEY REFERENCES intake(event_id),
+                    target TEXT NOT NULL,title TEXT NOT NULL,message TEXT NOT NULL,context TEXT,
+                    attempts INTEGER NOT NULL DEFAULT 0,send_after REAL NOT NULL DEFAULT 0);
             ''')
             mode = c.execute("SELECT value FROM meta WHERE key='mode'").fetchone()
             if mode and mode[0] != ('demo' if demo else 'hardware'):
@@ -184,7 +217,53 @@ class Store:
             c.execute('UPDATE lanes SET weight=? WHERE id=?', (after,lane))
             c.execute('INSERT INTO devices VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET seq=excluded.seq,seen=excluded.seen',
                       (e['device_id'],seq,utcnow()))
+            if self.notification_target and (kind == 'removal' or status == 'review'):
+                self.queue_stock_notification(c, e['event_id'], lane, units, item_count(after, p['unit_g']))
         return dict(ok=True,event_id=e['event_id'],duplicate=False)
+
+    def queue_stock_notification(self, c, event_id, lane, units, remaining):
+        title = 'Smart Pantry demo' if self.demo else 'Smart Pantry'
+        if units is None:
+            message = f'Lane {lane}: unexpected weight change. Open Smart Pantry to check the tray.'
+        else:
+            settings = json.loads(c.execute("SELECT value FROM meta WHERE key='settings'").fetchone()[0])
+            item = 'item' if units == 1 else 'items'
+            message = f'Lane {lane}: {units} {item} removed. Remaining: {remaining}.'
+            if remaining <= settings['low_stock']:
+                message += ' Low stock.'
+            message += ' Open Smart Pantry to review.'
+        c.execute('INSERT INTO notification_outbox(event_id,target,title,message) VALUES(?,?,?,?)',
+                  (event_id,self.notification_target,title,message))
+
+    def next_notification(self):
+        with self.connection() as c:
+            args = (self.notification_target,time.time())
+            stock = c.execute('''SELECT event_id,title,message,attempts,NULL AS context,0 AS intake
+                FROM notification_outbox WHERE target=? AND send_after<=? ORDER BY rowid LIMIT 1''',args).fetchone()
+            return stock or c.execute('''SELECT event_id,title,message,attempts,context,1 AS intake
+                FROM intake_outbox WHERE target=? AND send_after<=? ORDER BY rowid LIMIT 1''',args).fetchone()
+
+    def save_intake_notification(self, event_id, message):
+        with self.connection() as c:
+            c.execute('UPDATE intake_outbox SET message=?,context=NULL WHERE event_id=?', (message,event_id))
+
+    def finish_notification(self, job, delivered):
+        table = 'intake_outbox' if job['intake'] else 'notification_outbox'
+        with self.connection() as c:
+            if delivered:
+                c.execute(f'DELETE FROM {table} WHERE event_id=?', (job['event_id'],))
+            else:
+                delay = min(300, 5 * 2 ** min(job['attempts'], 6))
+                c.execute(f'UPDATE {table} SET attempts=attempts+1,send_after=? WHERE event_id=?',
+                          (time.time()+delay,job['event_id']))
+
+    def notification_status(self):
+        with self.connection() as c:
+            pending, retrying = c.execute('''SELECT count(*),coalesce(max(attempts),0)>0
+                FROM (SELECT attempts FROM notification_outbox WHERE target=?
+                      UNION ALL SELECT attempts FROM intake_outbox WHERE target=?)''',
+                (self.notification_target,self.notification_target)).fetchone()
+        return dict(enabled=True,pending=pending,retrying=bool(retrying))
 
     def resolve(self, event_id, body):
         action = body.get('action')
@@ -207,8 +286,18 @@ class Store:
             elif action == 'consume' and e['kind'] == 'removal':
                 units = number(body.get('units'), 'Consumed items', .01, e['units'])
                 consumed = body.get('consumed_at') or utcnow()
-                timestamp(consumed)
+                when = nytime(timestamp(consumed))
                 c.execute('INSERT INTO intake VALUES(?,?,?,?)', (event_id,e['product'],units,consumed))
+                if self.notification_target:
+                    settings = json.loads(c.execute("SELECT value FROM meta WHERE key='settings'").fetchone()[0])
+                    day_intake = intake_for_day(c,when.date().isoformat())
+                    totals = intake_totals(day_intake)
+                    previous = intake_totals(record for record in day_intake if record['event_id'] != event_id)
+                    record = dict(units=units,product=json.loads(e['product']))
+                    title,message,context = build_intake_notification(
+                        when,record,previous,totals,intake_sources(day_intake),settings,self.demo)
+                    c.execute('INSERT INTO intake_outbox(event_id,target,title,message,context) VALUES(?,?,?,?,?)',
+                              (event_id,self.notification_target,title,message,encode(context)))
                 status = 'consumed'
             elif action == 'refill' and e['kind'] == 'addition':
                 status = 'refill'
@@ -236,6 +325,10 @@ class Store:
             raise Problem('Cutoff must be HH:MM')
         value = dict(caffeine_cutoff=cutoff,low_stock=integer(body.get('low_stock'), 'Low-stock threshold',0,20))
         with self.connection() as c:
+            current = json.loads(c.execute("SELECT value FROM meta WHERE key='settings'").fetchone()[0])
+            for _,key,label,unit,maximum in DAILY_LIMITS:
+                limit = body.get(key,current.get(key))
+                value[key] = None if limit is None else integer(limit,f'Daily {label.lower()} limit ({unit})',0,maximum)
             c.execute("UPDATE meta SET value=? WHERE key='settings'", (encode(value),))
         return value
 
@@ -248,6 +341,8 @@ class Store:
             raise Problem('Date must be YYYY-MM-DD') from None
         with self.connection() as c:
             settings = json.loads(c.execute("SELECT value FROM meta WHERE key='settings'").fetchone()[0])
+            for _,key,_,_,_ in DAILY_LIMITS:
+                settings.setdefault(key,None)
             lanes = []
             for row in c.execute('SELECT * FROM lanes ORDER BY id'):
                 p = json.loads(row['product']) if row['product'] else None
@@ -258,15 +353,9 @@ class Store:
                 events.append(dict(id=row['id'],lane_id=row['lane'],kind=row['kind'],status=row['status'],
                     units=row['units'],product=json.loads(row['product']),payload=json.loads(row['payload']),
                     received_at=row['received'],related=row['related']))
-            intake = [dict(event_id=r['event_id'],product=json.loads(r['product']),units=r['units'],consumed_at=r['consumed'])
-                      for r in c.execute('SELECT * FROM intake ORDER BY consumed DESC') if nytime(r['consumed']).date().isoformat() == day]
+            intake = intake_for_day(c,day)
             devices = [dict(r) for r in c.execute('SELECT * FROM devices')]
-        totals = dict(calories=0,sugar_g=0,caffeine_mg=0,unknown_calories_items=0,unknown_sugar_items=0,unknown_caffeine_items=0)
-        for record in intake:
-            for key, missing in [('calories','unknown_calories_items'),('sugar_g','unknown_sugar_items'),('caffeine_mg','unknown_caffeine_items')]:
-                value = record['product']['per_item'][key]
-                totals[missing if value is None else key] += record['units'] if value is None else value*record['units']
-        totals = {k: round(v,2) for k,v in totals.items()}
+        totals = intake_totals(intake)
         notices = []
         for lane in lanes:
             if lane['product'] and lane['count'] is not None and lane['count'] <= settings['low_stock']:
@@ -275,8 +364,11 @@ class Store:
                 notices.append('Lane %s: weight does not match whole items; inspect the tray' % lane['id'])
         if nytime(datetime.now(timezone.utc)).strftime('%H:%M') >= settings['caffeine_cutoff']:
             notices.append('Past your caffeine cutoff (' + settings['caffeine_cutoff'] + ', New York time)')
+        for _,label,unit,limit,_ in limit_overages(totals,settings):
+            notices.append(f'Confirmed {label.lower()} total is above your {limit} {unit} daily limit.')
         return dict(mode='demo' if self.demo else 'hardware',day=day,today=today,timezone='America/New_York',
-                    lanes=lanes,events=events,intake=intake,totals=totals,settings=settings,notices=notices,devices=devices)
+                    lanes=lanes,events=events,intake=intake,intake_sources=intake_sources(intake),
+                    totals=totals,settings=settings,notices=notices,devices=devices)
 
     def seed_demo(self):
         if not self.demo or any(x['product'] for x in self.snapshot()['lanes']):

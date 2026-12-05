@@ -7,6 +7,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, unquote
 from .domain import Store, Problem, encode
+from .intake_insights import IntakeAdvisor
+from .notifications import NotificationWorker, Ntfy
 from .simulator import Simulator
 from .vision import LabelReader
 from .usb_live import UsbLive
@@ -17,18 +19,22 @@ MAX_BODY = 1450000
 
 class App:
     def __init__(self, db, demo, token, usb_port=None):
-        self.store = Store(db,demo)
+        self.ntfy = Ntfy.from_env()
+        self.store = Store(db,demo,notification_target=self.ntfy.target if self.ntfy else None)
+        self.vision = LabelReader(os.getenv('GEMINI_API_KEY',''),os.getenv('GEMINI_MODEL','gemini-3.5-flash-lite'))
+        self.notifications = (NotificationWorker(self.store,self.ntfy,IntakeAdvisor(self.vision.key,self.vision.model))
+                              if self.ntfy else None)
         self.store.seed_demo()
         self.sim = Simulator(self.store) if demo else None
         self.token = token
         self.lock = threading.RLock()
-        self.vision = LabelReader(os.getenv('GEMINI_API_KEY',''),os.getenv('GEMINI_MODEL','gemini-3.5-flash-lite'))
         self.usb_live = UsbLive(usb_port)
 
     def state(self, day=None):
         state = self.store.snapshot(day)
         state['simulation'] = self.sim.status() if self.sim else None
         state['label_extraction'] = bool(self.vision.key)
+        state['notifications'] = self.store.notification_status() if self.ntfy else dict(enabled=False)
         return state
 
     def post(self, path, body):
@@ -36,6 +42,11 @@ class App:
             return self.usb_live.set_zero()
         if path == '/api/labels/extract':
             return self.vision.extract(body)
+        if path == '/api/notifications/test':
+            if not self.ntfy:
+                raise Problem('Set NTFY_TOPIC on the server to enable phone reminders.',503)
+            self.ntfy.publish('Smart Pantry test', 'Phone reminders are connected to Smart Pantry.')
+            return dict(ok=True)
         with self.lock:
             if path == '/api/events':
                 return self.store.ingest(body)
@@ -179,7 +190,11 @@ def make_server(host, port, db, demo=True, token='', usb_port=None):
         raise Problem('LAN binding requires PANTRY_TOKEN with at least 16 characters')
     server = ThreadingHTTPServer((host,port),Handler)
     server.daemon_threads = True
-    server.app = App(db,demo,token,usb_port)
+    try:
+        server.app = App(db,demo,token,usb_port)
+    except Exception:
+        server.server_close()
+        raise
     return server
 
 
@@ -202,18 +217,24 @@ def main():
     def stop_on_signal(signum, frame):
         raise KeyboardInterrupt
     previous_signals = {}
+    notifications_started = False
     try:
         for signum in (signal.SIGTERM, getattr(signal, 'SIGHUP', signal.SIGTERM)):
             if signum not in previous_signals:
                 previous_signals[signum] = signal.getsignal(signum)
                 signal.signal(signum, stop_on_signal)
         server.app.usb_live.start()
+        if server.app.notifications:
+            server.app.notifications.start()
+            notifications_started = True
         if args.usb_port:
             print('USB live: '+args.usb_port+' | A0/GPIO18 DATA, A1/GPIO17 SCK | uncalibrated counts',flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if notifications_started:
+            server.app.notifications.stop()
         server.app.usb_live.stop()
         server.server_close()
         for signum, handler in previous_signals.items():

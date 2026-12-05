@@ -44,3 +44,11 @@
   .usb-body { grid-template-columns: 1fr; gap: 16px; }
   .usb-live { padding: 16px; }
 }
+.intake-sources { margin: 1.25rem 0; }
+.intake-sources table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.intake-sources th, .intake-sources td { padding: .55rem .3rem; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; }
+.intake-sources th:first-child { text-align: left; overflow-wrap: anywhere; }
+.intake-sources thead th { font-size: .78rem; color: var(--muted); }
+.intake-sources small { display: block; color: var(--muted); font-size: .72rem; font-weight: 400; }
+.intake-sources small.unlisted { color: var(--amber); }
+.intake-sources table + p { margin-top: .7rem; }

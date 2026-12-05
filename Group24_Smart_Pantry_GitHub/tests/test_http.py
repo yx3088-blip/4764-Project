@@ -78,19 +78,58 @@ class HttpTests(unittest.TestCase):
                                      headers={'Host':'attacker.example','Origin':'http://attacker.example'})[0],403)
         self.assertEqual(self.request('/api/state',token=False)[0],200)
 
+    def test_label_endpoint_returns_reviewable_draft_without_changing_stock(self):
+        photo = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yB+0AAAAASUVORK5CYII='
+        draft = dict(name='Test drink', basis='per_serving', servings=2, net_weight_text=None,
+                     calories=35, sugar_g=7, caffeine_mg=None, warnings=['Caffeine not printed'])
+
+        def fake_gemini(request, timeout):
+            sent = json.loads(request.data)
+            self.assertEqual(sent['contents'][0]['parts'][1]['inline_data']['data'], photo)
+            return io.BytesIO(json.dumps(dict(candidates=[dict(content=dict(parts=[
+                dict(text=json.dumps(draft))]))])).encode())
+
+        self.server.app.vision = LabelReader('fake-key', opener=fake_gemini)
+        _, before = self.request('/api/state')
+        self.assertTrue(before['label_extraction'])
+        status, result = self.request('/api/labels/extract',
+                                      dict(mime_type='image/png', image_base64=photo))
+        self.assertEqual(status, 200)
+        self.assertTrue(result['needs_review'])
+        self.assertEqual(result['draft'], dict(name='Test drink', basis='per_serving', servings=2,
+                         net_g=None, calories=35, sugar_g=7, caffeine_mg=None))
+        self.assertEqual(result['warnings'], draft['warnings'])
+        _, after = self.request('/api/state')
+        self.assertEqual(after['lanes'], before['lanes'])
+        self.assertNotIn('fake-key', json.dumps(after))
+
 
 class VisionTests(unittest.TestCase):
     def test_extraction_is_draft_and_does_not_invent_missing_caffeine(self):
         responses = []
         def open_mock(request,timeout):
             responses.append(json.loads(request.data))
-            draft = dict(name='Tea',basis='per_serving',servings=2,net_g=200,calories=10,sugar_g=1,caffeine_mg=None,warnings=['Caffeine not listed'])
+            draft = dict(name='Tea',basis='per_serving',servings=2,net_weight_text='Net Wt. 200 g',
+                         calories=10,sugar_g=1,caffeine_mg=None,warnings=['Caffeine not listed'])
             return io.BytesIO(json.dumps(dict(candidates=[dict(content=dict(parts=[dict(text=json.dumps(draft))]))])).encode())
         result = LabelReader('test-key',opener=open_mock).extract(dict(mime_type='image/png',image_base64=base64.b64encode(b'\x89PNG\r\n\x1a\nexample').decode()))
         self.assertTrue(result['needs_review'])
         self.assertIsNone(result['draft']['caffeine_mg'])
+        self.assertEqual(result['draft']['net_g'],200)
         self.assertNotIn('unit_g', result['draft'])
         self.assertIn('responseJsonSchema', responses[0]['generationConfig'])
+
+    def test_net_weight_requires_printed_package_weight(self):
+        photo = dict(mime_type='image/png', image_base64=base64.b64encode(b'\x89PNG\r\n\x1a\nexample').decode())
+        for text, expected in [(None,None), ('Serving size 1 cup (227 g)',None),
+                               ('Net Wt. 8 oz (227 g)',227), ('净含量 1.2 kg',1200),
+                               ('Net contents 330 mL',None)]:
+            with self.subTest(text=text):
+                draft = dict(name=None,basis='per_serving',servings=4,net_weight_text=text,
+                             calories=280,sugar_g=6,caffeine_mg=None,warnings=[])
+                response = dict(candidates=[dict(content=dict(parts=[dict(text=json.dumps(draft))]))])
+                reader = LabelReader('test-key',opener=lambda *args, **kwargs: io.BytesIO(json.dumps(response).encode()))
+                self.assertEqual(reader.extract(photo)['draft']['net_g'],expected)
 
     def test_bad_model_json_and_wrong_image_are_rejected(self):
         reader = LabelReader('key',opener=lambda *a,**k:io.BytesIO(b'{"candidates":[]}'))
