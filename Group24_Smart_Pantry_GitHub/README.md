@@ -2,7 +2,7 @@
 
 Group 24 · EECSE4764 · Fall 2026
 
-三路称重库存、标签照片录入、食用确认、营养统计和断网补传。服务器、网页和模拟器可直接在电脑运行；Mac 与 Windows 共用这一套源代码。单路 USB 诊断可以显示未校准的真实传感器变化量。
+三路称重库存、标签照片录入、食用确认、营养统计、ntfy 手机提醒和断网补传。Gemini 可读取营养标签，并用已确认的记录解释提醒。Mac 与 Windows 共用服务器、网页和模拟器。单路 USB 诊断可以显示未校准的真实传感器变化量。
 
 **当前交付：2026-12-02。下一阶段是机械组装 → 已知重量校准 → 重复称重 → 三路及网络联调。** 原始读数已在用户的 Mac/开发板上出现；USB 网页代码已做软件验证，用户端实物网页结果尚待确认。还没有可打印 CAD/STL、克数精度或完整三路实测结论。详见 [项目状态](PROJECT_STATUS.md) 与 [变更记录](CHANGELOG.md)。
 
@@ -36,15 +36,24 @@ Group 24 · EECSE4764 · Fall 2026
 python3 run.py --mode demo
 ```
 
-Windows PowerShell：
+Windows CMD 或 PowerShell：
 
-```powershell
-py -3 run.py --mode demo
+```cmd
+python run.py --mode demo
 ```
 
 打开 **http://127.0.0.1:8764**。默认 demo 模式，预装三种虚构示例商品。Windows 可双击 `start.cmd`；若 Python 不在 PATH，先设置 `PANTRY_PYTHON` 为 Python 可执行文件路径。USB 工具请按上方平台说明安装到 `.venv`，并用同一个环境启动服务。
 
 操作顺序：**Take one → Confirm consumed**。库存先减少，确认后才增加营养；**Put one back / refill → Returned item** 可关联尚未食用的取出记录。**Go offline → Take one → Reconnect & sync** 演示断网排队。`Test small noise` 不应产生事件。
+
+## 模拟演示与手机提醒
+
+1. 在 iPhone 的 ntfy App 订阅测试 topic，电脑用同一个 `NTFY_TOPIC` 启动服务。到 **Preferences → Phone reminders → Send test notification** 试收。手机可用 Wi-Fi 或蜂窝网络。[ntfy 设置步骤](docs/DEPLOYMENT.md#ntfy-手机提醒)
+2. 在 **Preferences** 把咖啡因演示上限设成 **200 mg**，截止时间设成纽约时间 **15:00**。热量和糖也有可选的每日上限。
+3. 在 **Overview → Try the rack** 选 **Cold brew**，点 **Take one**，再确认食用。用下午 3 点前的操作演示时，第一瓶累计 **120 mg**，第二瓶累计 **240 mg**，手机提示超过 **40 mg**。如果下午 3 点或之后确认第一瓶，也会收到时间提醒。
+4. 到 **Daily intake → Intake by product** 查看每样商品的热量、糖、咖啡因和已知合计占比。未标出的数值保持未知。配置 `GEMINI_API_KEY` 后，通知可附上一句解释，说明本次确认如何改变合计并触发提醒。[Gemini 配置](#标签照片)
+
+拿到实际商品后，在 **Products & labels** 为每条货道填写商品资料、整件连包装的重量和当前件数。可以拍标签生成草稿，核对后保存，也可以手动录入。完成托盘组装和 HX711 校准后，在教室网络联测真实取出、网页库存和手机通知。[硬件联测](docs/HARDWARE.md)
 
 ## 三种运行方式
 
@@ -69,7 +78,7 @@ Mac USB 端口例 `/dev/cu.usbmodem1301`，Windows 例 `COM5`；都必须按 `py
 - 放回需匹配同商品、同数量、尚未食用的取出。部分放回、混放商品或开封后重新上架需人工核对和重设基线。
 - SQLite 审计记录、CSV 实验模板、JSON 导出；库存与摄入分开存储。
 - 队列持久化、序号校验、幂等上报、断点重传。队列满时停止使用托盘并恢复网络。
-- 网页显示低库存和咖啡因时间提醒。启用 [ntfy 手机提醒](docs/DEPLOYMENT.md#ntfy-手机提醒) 后，取出和待检查的重量变化也会发到手机。
+- 网页显示低库存、咖啡因时间和营养超限提醒。启用 [ntfy 手机提醒](docs/DEPLOYMENT.md#ntfy-手机提醒) 后，手机也会收到取出、待检查的重量变化和确认食用后的摄入摘要。
 - GitHub 用于托管源码。此 Python API 网页需要单独运行服务。
 
 ## 标签照片
@@ -103,13 +112,15 @@ node --test tests/ui_state.test.cjs
 python tools/validation.py --template data/physical-trials.csv
 ```
 
-Python 测试使用临时数据库和本机 HTTP 服务，不修改演示数据。UI 状态测试另需 Node.js 18+；运行应用无需 Node。100 次合成动作只检验检测算法逻辑；实物准确率、校准误差、3D 结构、ESP32 时序/内存及真实 Gemini 请求仍需设备和 key 验证。填完实验 CSV 后用 `--score` 统计，见 [实验步骤](docs/VALIDATION.md)。
+Windows 软件验证已通过 **59 项 Python 测试和 3 项网页状态测试**。已实测模拟取出的 iPhone 锁屏通知、FDA 标签样本的 Gemini 识别，以及 Gemini 超限解释经 ntfy 发布。Python 测试使用临时数据库和本机 HTTP 服务。网页状态测试另需 Node.js 18+。
+
+实际商品样本、HX711 校准和教室网络下的端到端联测仍待完成。100 次合成动作检验检测算法逻辑。填完实物实验 CSV 后可用 `--score` 统计，见 [实验步骤](docs/VALIDATION.md)。
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
-| `pantry/` | API、库存/营养规则、SQLite、标签提取、模拟器 |
+| `pantry/` | API、库存/营养规则、SQLite、标签提取、摄入解释、ntfy 通知、模拟器 |
 | `web/` | 响应式网页，无外部 CDN |
 | `firmware/` | ESP32-S3 MicroPython、HX711、校准、持久队列、HTTP(S) |
 | `data/` | 本地运行数据和下载的烧录固件；共享包只包含目录说明 |
