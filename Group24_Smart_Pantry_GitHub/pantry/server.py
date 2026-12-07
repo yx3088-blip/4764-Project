@@ -7,11 +7,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, unquote
 from .domain import Store, Problem, encode
+from .health_coach import HealthCoach
 from .intake_insights import IntakeAdvisor
 from .notifications import NotificationWorker, Ntfy
 from .simulator import Simulator
 from .vision import LabelReader
 from .usb_live import UsbLive
+from .usb_inventory import UsbInventory
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_BODY = 1450000
@@ -22,24 +24,42 @@ class App:
         self.ntfy = Ntfy.from_env()
         self.store = Store(db,demo,notification_target=self.ntfy.target if self.ntfy else None)
         self.vision = LabelReader(os.getenv('GEMINI_API_KEY',''),os.getenv('GEMINI_MODEL','gemini-3.5-flash-lite'))
+        self.coach = HealthCoach(self.vision.key, self.vision.model)
         self.notifications = (NotificationWorker(self.store,self.ntfy,IntakeAdvisor(self.vision.key,self.vision.model))
                               if self.ntfy else None)
         self.store.seed_demo()
         self.sim = Simulator(self.store) if demo else None
         self.token = token
         self.lock = threading.RLock()
-        self.usb_live = UsbLive(usb_port)
+        self.usb_live = UsbLive(usb_port, calibration_path=Path(db).parent/'usb_calibration.json')
+        self.usb_inventory = UsbInventory(self.store, self.usb_live, self.lock)
 
     def state(self, day=None):
         state = self.store.snapshot(day)
         state['simulation'] = self.sim.status() if self.sim else None
         state['label_extraction'] = bool(self.vision.key)
+        state['health_context'] = self.store.get_health_context(state['day'])
+        state['apple_health'] = self.store.apple_health_meta()
+        state['trend_7d'] = self.store.trend_days(state['day'], 7)
+        state['rules'] = self.store.evaluate_rules(state['day'])
+        state['ai_coach'] = dict(gemini_enabled=bool(self.vision.key), model=self.vision.model)
         state['notifications'] = self.store.notification_status() if self.ntfy else dict(enabled=False)
         return state
 
     def post(self, path, body):
-        if path == '/api/usb-live/zero':
-            return self.usb_live.set_zero()
+        if path == '/api/usb-inventory':
+            with self.lock:
+                if body.get('enabled') and self.sim and self.sim.queue.pending:
+                    raise Problem('请先恢复模拟连接并清空待传队列，再启用真实称重联动。', 409)
+                return self.usb_inventory.configure(body)
+        if path in ('/api/usb-live/zero', '/api/usb-live/calibrate', '/api/usb-live/calibration/reset'):
+            with self.lock:
+                self.usb_inventory.assert_unbound()
+                if path.endswith('/zero'):
+                    return self.usb_live.set_zero()
+                if path.endswith('/reset'):
+                    return self.usb_live.reset_calibration()
+                return self.usb_live.calibrate(body)
         if path == '/api/labels/extract':
             return self.vision.extract(body)
         if path == '/api/notifications/test':
@@ -47,8 +67,38 @@ class App:
                 raise Problem('Set NTFY_TOPIC on the server to enable phone reminders.',503)
             self.ntfy.publish('Smart Pantry test', 'Phone reminders are connected to Smart Pantry.')
             return dict(ok=True)
+        if path == '/api/insights/analyze':
+            with self.lock:
+                snap = self.store.snapshot(body.get('day'))
+                health_ctx = self.store.get_health_context(snap['day'])
+                baseline = self.store.baseline_intake(snap['day'])
+            return self.coach.analyze(snap, health_ctx, baseline)
+        if path == '/api/insights/ask':
+            with self.lock:
+                snap = self.store.snapshot(body.get('day'))
+                health_ctx = self.store.get_health_context(snap['day'])
+                baseline = self.store.baseline_intake(snap['day'])
+            return self.coach.ask(body.get('question'), snap, health_ctx, baseline)
         with self.lock:
+            if path == '/api/health-context':
+                return self.store.set_health_context(body)
+            if path == '/api/manual-intake':
+                return self.store.add_manual_intake(body)
+            if path.startswith('/api/manual-intake/') and path.endswith('/delete'):
+                return self.store.delete_manual_intake(path.split('/')[3])
+            if path == '/api/demo/reset' and self.store.demo:
+                self.usb_inventory.assert_unbound()
+                result = self.store.reset_demo()
+                db_path = Path(self.store.path)
+                for p in db_path.parent.glob(db_path.stem + '.simstate*'):
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+                self.sim = Simulator(self.store)
+                return result
             if path == '/api/events':
+                self.usb_inventory.assert_unbound(body.get('lane_id'))
                 return self.store.ingest(body)
             if path.startswith('/api/events/') and path.endswith('/resolve'):
                 return self.store.resolve(path.split('/')[3],body)
@@ -59,10 +109,19 @@ class App:
                     lane_id = int(path.rsplit('/',1)[1])
                 except ValueError:
                     raise Problem('Invalid lane') from None
+                self.usb_inventory.assert_unbound(lane_id)
                 return self.store.configure_lane(lane_id,body)
             if path == '/api/settings':
                 return self.store.settings(body)
+            if path == '/api/rules':
+                return self.store.save_rule(body)
+            if path.startswith('/api/rules/') and path.endswith('/toggle'):
+                return self.store.toggle_rule(path.split('/')[3], body.get('enabled') if isinstance(body, dict) else None)
+            if path.startswith('/api/rules/') and path.endswith('/delete'):
+                return self.store.delete_rule(path.split('/')[3])
             if path == '/api/simulate' and self.store.demo:
+                if body.get('action') in ('remove', 'add', 'noise'):
+                    self.usb_inventory.assert_unbound(body.get('lane_id'))
                 return self.sim.action(body)
         raise Problem('Endpoint not found',404)
 
@@ -107,12 +166,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200,dict(ok=True))
             if path.startswith('/api/'):
                 self.authorize()
+                if path == '/api/usb-inventory':
+                    return self.reply(200,self.server.app.usb_inventory.snapshot())
                 if path == '/api/usb-live':
                     return self.reply(200,self.server.app.usb_live.snapshot())
                 if path == '/api/state':
                     day = parse_qs(parsed.query).get('day',[None])[0]
                     with self.server.app.lock:
                         return self.reply(200,self.server.app.state(day))
+                if path == '/api/calendar':
+                    qs = parse_qs(parsed.query)
+                    start = qs.get('start', [None])[0]
+                    end = qs.get('end', [None])[0]
+                    with self.server.app.lock:
+                        return self.reply(200, self.server.app.store.calendar_range(start, end))
                 if path == '/api/device-config':
                     state = self.server.app.store.snapshot()
                     return self.reply(200,dict(lanes=[dict(id=l['id'],revision=l['revision'],baseline_g=l['weight_g'],
@@ -123,6 +190,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200,export)
                 raise Problem('Endpoint not found',404)
             assets = {'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','text/javascript; charset=utf-8'),
+                      '/catalog.js':('catalog.js','text/javascript; charset=utf-8'),
                       '/live_sensor.js':('live_sensor.js','text/javascript; charset=utf-8'),
                       '/ui_state.js':('ui_state.js','text/javascript; charset=utf-8'),
                       '/style.css':('style.css','text/css; charset=utf-8')}
@@ -205,7 +273,7 @@ def main():
     parser.add_argument('--port',type=int,default=8764)
     parser.add_argument('--mode',choices=['demo','hardware'],default='demo')
     parser.add_argument('--db',type=Path)
-    parser.add_argument('--usb-port',help='Read uncalibrated HX711 changes over USB, e.g. /dev/cu.usbmodem1301')
+    parser.add_argument('--usb-port',help='Read HX711 A/B over USB and optionally link calibrated weight to inventory')
     args = parser.parse_args()
     db = args.db or ROOT/'data'/(args.mode+'.db')
     try:
@@ -224,15 +292,17 @@ def main():
                 previous_signals[signum] = signal.getsignal(signum)
                 signal.signal(signum, stop_on_signal)
         server.app.usb_live.start()
+        server.app.usb_inventory.start()
         if server.app.notifications:
             server.app.notifications.start()
             notifications_started = True
         if args.usb_port:
-            print('USB live: '+args.usb_port+' | A0/GPIO18 DATA, A1/GPIO17 SCK | uncalibrated counts',flush=True)
+            print('USB live: '+args.usb_port+' | HX711 A + B | A0/GPIO18 DATA, A1/GPIO17 SCK | calibrate in Today',flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        server.app.usb_inventory.stop()
         if notifications_started:
             server.app.notifications.stop()
         server.app.usb_live.stop()

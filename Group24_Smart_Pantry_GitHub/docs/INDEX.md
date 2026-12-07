@@ -5,7 +5,8 @@
 | 阶段 | 文件 |
 |---|---|
 | 安装与启动 | [Mac](SETUP_MAC.md)、[Windows](SETUP_WINDOWS.md)、[队友上手](TEAM_START_HERE.md) |
-| USB 真实变化量 | [USB_LIVE](USB_LIVE.md)；未校准 counts，不更新库存 |
+| 当前 USB 实物流程 | **[持久校准、真实库存与手机通知](USB_INVENTORY.md)**；[双传感器接线与校准原理](DUAL_LOADCELL_USB.md) |
+| 早期单路 USB 诊断 | [USB_LIVE](USB_LIVE.md)；旧版说明，当前功能以上一项为准 |
 | 新板首次烧录 | [Mac 首次测试](MAC_FIRST_TEST.md)、[Windows / 通用单路测试](FIRST_SENSOR_TEST.md)；已进 MicroPython REPL 的板不用重刷 |
 | 接线与机械 | [供电勘误](WIRING_CORRECTION.md)、[逐步组装](BUILD_STEP_BY_STEP.md)、[材料与工具](ASSEMBLY.md)、[机械要求](../mechanical/README.md) |
 | 克数校准与完整固件 | [HARDWARE](HARDWARE.md) |

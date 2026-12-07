@@ -169,6 +169,15 @@ class LiveHttpTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(reading['raw'], 2014)
                 self.assertEqual(request('/api/usb-live/zero', {})[1]['zero'], 2009.5)
+                # Dual calibration uses the same auth boundary and cannot mutate inventory.
+                self.assertEqual(request('/api/usb-live/calibrate', {}, False)[0], 401)
+                for a, b, stage in ((1000,-2000,None),(19000,-3250,'left'),(6000,-6500,'right')):
+                    for _ in range(10):
+                        server.app.usb_live.accept_line('PANTRY_AB:%s,%s' % (a,b))
+                    if stage:
+                        status, result = request('/api/usb-live/calibrate', dict(stage=stage,mass_g=230))
+                        self.assertEqual(status, 200)
+                self.assertAlmostEqual(result['weight_g'], 230)
                 after = request('/api/state')[1]
                 for key in ('lanes', 'totals', 'events', 'intake'):
                     self.assertEqual(before[key], after[key])

@@ -40,3 +40,19 @@ USB 诊断需启动参数 `--usb-port`，省略时返回 `enabled: false`。状�
 consume 可传带时区的 `consumed_at`；网页默认使用确认时刻。统计按 America/New_York 日期。review 只确认移动件数，不改变真实重量；若绝对重量依然不符，检查后重设基线。dismiss 只关闭待确认项，不撤销库存。消费记录保存当时商品营养快照，后续修改商品不改写历史。
 
 原型只有一个 rack；不要让多个独立设备同时控制同一通道。设备时钟须先校时。数据库与设备状态需一起备份、一起规划恢复。
+
+
+## USB 双传感器与真实库存（2026-12-07）
+
+这些接口使用与其他 API 相同的认证规则。校准仅在暂停库存联动时允许修改。
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| GET | `/api/usb-live` | 两路原始计数、零点、校准状态、总克数和历史曲线；异常时不把旧重量显示为实时 |
+| POST | `/api/usb-live/zero` | 空载归零；已有换算系数保留并保存新零点 |
+| POST | `/api/usb-live/calibrate` | `{stage:"left"或"right", mass_g:参考质量}`；完成右点后自动保存校准 |
+| POST | `/api/usb-live/calibration/reset` | 清除旧校准，重新收集空载读数；仅在用户需要完整重校准时使用 |
+| GET | `/api/usb-inventory` | enabled、lane_id、status、message、last_event_id、notification_enabled、stable_ready |
+| POST | `/api/usb-inventory` | `{enabled:true,lane_id:1}` 启用绑定，或 `{enabled:false}` 暂停 |
+
+完整流程与边界见 [USB_INVENTORY](USB_INVENTORY.md)。状态 disabled 表示只显示重量、没有启用库存联动；接口不存在通常表示仍在运行旧版本后端。物理事件写入 source=sensor；demo 模式中仍使用 demo 数据库和对应通知标题。

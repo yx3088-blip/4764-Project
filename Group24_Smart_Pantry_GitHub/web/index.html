@@ -3,111 +3,657 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#185b4e">
-  <title>Smart Pantry · Group 24</title>
+  <meta name="theme-color" content="#0f2822">
+  <title>Smart Pantry · Personal Health &amp; Shelf</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/ui_state.js" defer></script>
+  <script src="/catalog.js" defer></script>
   <script src="/live_sensor.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <aside class="sidebar">
-    <a class="brand" href="/" aria-label="Smart Pantry home"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M5 5v23M27 5v23M5 14h22M5 25h22M9 5h5v9M18 3h5v11M10 19h5v6M19 18h4v7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Smart<br>Pantry</span></a>
-    <nav aria-label="Main navigation">
-      <button class="nav active" data-view="overview" aria-current="page">Overview</button>
-      <button class="nav" data-view="products">Products & labels</button>
-      <button class="nav" data-view="activity">Activity</button>
-      <button class="nav" data-view="settings">Preferences</button>
-    </nav>
-    <div class="sidebar-foot">Group 24 <span>AIoT · Fall 2026</span></div>
-  </aside>
-  <main id="main">
-    <header class="topbar"><span>Three lanes. A clearer pantry.</span><span id="connection" class="connection">Connecting…</span></header>
+  <header class="topbar-nav">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Smart Pantry home">
+        <span class="brand-mark">
+          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M5 6v20M27 6v20M5 15h22M5 25h22M9 7h5v8M18 5h5v10M10 19h5v6M19 18h4v7" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="brand-text">Smart Pantry</span>
+      </a>
+      <nav class="nav-pills" aria-label="Main navigation">
+        <button type="button" class="nav active" data-view="overview" aria-current="page">Today</button>
+        <button type="button" class="nav" data-view="calendar">Calendar</button>
+        <button type="button" class="nav" data-view="products">My Pantry</button>
+        <button type="button" class="nav" data-view="activity">Timeline</button>
+        <button type="button" class="nav" data-view="settings">Settings</button>
+      </nav>
+      <div class="topbar-tools">
+        <label class="date-pill" title="Select day">
+          <span class="sr-only">Intake date</span>
+          <input id="day" type="date">
+        </label>
+        <span id="connection" class="connection">Syncing…</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="shell">
     <div id="banner" class="banner" role="status" hidden></div>
-    <form id="auth" class="auth" hidden><h2>Connect to your rack</h2><label>Access token<input name="token" type="password" autocomplete="current-password" required></label><button>Connect</button></form>
+
+    <form id="auth" class="card auth" hidden>
+      <h2>Connect to your pantry</h2>
+      <p class="small">Enter the local rack access token to unlock your shelf and nutrition log.</p>
+      <label>Access token<input name="token" type="password" autocomplete="current-password" required></label>
+      <button>Unlock pantry</button>
+    </form>
+
     <div id="content" hidden>
-      <div class="page-heading"><div><h1 id="page-title">Your pantry, at a glance.</h1><p id="page-subtitle">See what’s in stock. Confirm what you’ve enjoyed.</p></div><span id="mode" class="pill"></span></div>
+      <div class="page-heading">
+        <div>
+          <h1 id="page-title">Good evening.</h1>
+          <p id="page-subtitle">Your shelf tracks nutrition passively so you don’t have to.</p>
+        </div>
+        <div class="heading-actions">
+          <button type="button" id="top-quicklog-btn" class="secondary small-cta">+ Quick Log</button>
+          <span id="mode" class="meta-tag"></span>
+        </div>
+      </div>
+
       <section id="view-overview" class="view">
-        <section id="usb-live" class="usb-live" aria-labelledby="usb-heading" lang="zh-CN" hidden>
-          <div class="section-heading"><h2 id="usb-heading">USB 实时传感器 <small>HX711 · Lane 1</small></h2><span id="usb-status" class="usb-status" role="status"></span></div>
+        <section id="usb-live" class="card usb-live" aria-labelledby="usb-heading" lang="zh-CN" hidden>
+          <div class="section-heading">
+            <h2 id="usb-heading">USB 双传感器 <small>同一托盘 · HX711 A + B</small></h2>
+            <span id="usb-status" class="usb-status" role="status"></span>
+          </div>
           <div class="usb-body">
             <div>
-              <p class="usb-label">相对零点变化</p>
-              <div class="usb-reading"><strong id="usb-delta">—</strong> <span>千计数</span></div>
-              <p class="small">1 千计数 = 1,000 ADC counts。尚未校准为克。</p>
-              <dl class="usb-details"><div><dt>原始计数</dt><dd id="usb-raw">—</dd></div><div><dt>零点计数</dt><dd id="usb-baseline">—</dd></div></dl>
+              <p class="usb-label">托盘总重量</p>
+              <div class="usb-reading"><strong id="usb-weight">—</strong> <span>g</span></div>
+              <p id="usb-calibration-status" class="small">尚未校准。请先归零，再完成左、右两点校准。</p>
+              <div class="usb-channel-readings">
+                <div><p class="usb-label">A 路变化 · 绿线</p><strong id="usb-delta">—</strong> 千计数</div>
+                <div><p class="usb-label">B 路变化 · 蓝线</p><strong id="usb-delta-b">—</strong> 千计数</div>
+              </div>
+              <dl class="usb-details">
+                <div><dt>A 原始</dt><dd id="usb-raw">—</dd></div>
+                <div><dt>A 零点</dt><dd id="usb-baseline">—</dd></div>
+                <div><dt>B 原始</dt><dd id="usb-raw-b">—</dd></div>
+                <div><dt>B 零点</dt><dd id="usb-baseline-b">—</dd></div>
+              </dl>
             </div>
-            <figure class="usb-graph"><figcaption>最近 60 秒的变化 <span id="usb-scale"></span></figcaption>
-              <svg viewBox="0 0 560 104" preserveAspectRatio="none" role="img" aria-label="相对零点的传感器变化曲线">
+            <figure class="usb-graph">
+              <figcaption>最近 60 秒 · A / B 原始变化 <span id="usb-scale"></span></figcaption>
+              <svg viewBox="0 0 560 104" preserveAspectRatio="none" role="img" aria-label="A 通道绿色和 B 通道蓝色原始计数变化曲线">
                 <line x1="0" y1="52" x2="560" y2="52"></line>
                 <polyline id="usb-trace" points="" vector-effect="non-scaling-stroke"></polyline>
-              </svg><div class="usb-time"><span>−60 秒</span><span>最近样本</span></div>
+                <polyline id="usb-trace-b" points="" vector-effect="non-scaling-stroke"></polyline>
+              </svg>
+              <div class="usb-time"><span>−60 秒</span><span>最近样本</span></div>
+              <p class="small">A、B 增益不同，计数大小不能直接比较或相加。</p>
             </figure>
           </div>
-          <div class="usb-controls"><button type="button" id="usb-zero" class="secondary" disabled>设为零点</button><span class="small">卸载并静置约 2 秒，再设置零点。</span></div>
-          <p id="usb-message" class="small"></p><p id="usb-feedback" class="small" role="status"></p>
+          <p id="usb-calibration-error" class="usb-warning small" role="alert" hidden></p>
+          <details class="usb-calibration-tools">
+            <summary>校准与空载归零（仅在需要时）</summary>
+            <p class="small">校准完成后会保存到本机，下次启动自动恢复。托盘上有商品时不要归零；更换传感器、调整安装或精度异常时再重新校准。</p>
+            <div class="usb-controls">
+              <button type="button" id="usb-zero" class="secondary" disabled>空托盘归零</button>
+              <button type="button" id="usb-cal-reset" class="secondary" disabled>重新校准（清除旧参数）</button>
+            </div>
+            <p class="small">先暂停库存联动。空托盘静置 12 秒后归零会保存新零点，并保留已有换算系数；完整重校准请先移走物品，再点击“重新校准”。</p>
+            <div class="usb-controls">
+              <label for="usb-mass">参考物实际质量 (g)</label>
+              <input id="usb-mass" type="number" min="10" max="5000" step="0.1" placeholder="电子秤实测值">
+              <button type="button" id="usb-cal-left" class="secondary" disabled>1. 保存左侧读数</button>
+              <button type="button" id="usb-cal-right" class="secondary" disabled>2. 保存右侧读数</button>
+            </div>
+            <p class="small">把同一参考物先放左侧、再放右侧，每次手离开并静置 12 秒后保存。完成后在中间复测，并测试卸载回零。</p>
+          </details>
+          <section class="usb-inventory-panel" aria-labelledby="usb-inventory-heading">
+            <div class="section-heading">
+              <h3 id="usb-inventory-heading">真实称重 → 库存与手机提醒</h3>
+              <span id="usb-inventory-badge" class="small" role="status">正在读取状态</span>
+            </div>
+            <p class="small">先在 My Pantry 填写所选货道的实际商品、整件毛重和当前件数，并把对应数量放到托盘。手离开，稳定约 6 秒后启用联动。</p>
+            <div class="usb-controls">
+              <label for="usb-lane">对应货道</label>
+              <select id="usb-lane" aria-describedby="usb-inventory-message">
+                <option value="1">货道 1</option>
+                <option value="2">货道 2</option>
+                <option value="3">货道 3</option>
+              </select>
+              <button type="button" id="usb-link-enable" disabled>启用真实库存联动</button>
+              <button type="button" id="usb-link-disable" class="secondary" disabled>暂停联动</button>
+            </div>
+            <p id="usb-inventory-message" class="small" role="status"></p>
+            <p id="usb-inventory-notify" class="small"></p>
+            <p class="small">启用后，这个托盘的稳定重量变化会更新所选货道。每次取放后保持稳定约 6 秒；断线期间的取放不会自动补成事件。重启后如实际重量与库存不一致，请先核对库存再重新启用。</p>
+            <p id="usb-inventory-feedback" class="small" role="status"></p>
+          </section>
+          <p id="usb-message" class="small"></p>
+          <p id="usb-feedback" class="small" role="status"></p>
         </section>
-        <div class="section-heading"><h2>On the rack</h2><button class="text-button" data-view="products">Manage products <span aria-hidden="true">↗</span></button></div>
-        <div id="lanes" class="lanes"><p>Loading your rack…</p></div>
-        <div class="overview-grid">
-          <section class="review-panel"><div class="section-heading"><h2>Ready to review <span id="pending-count" class="count">0</span></h2><span class="small">Only confirmed food counts</span></div><div id="pending"></div></section>
-          <section class="nutrition-panel">
-            <div class="section-heading"><h2>Daily intake</h2><label class="date-label"><span class="sr-only">Intake date</span><input id="day" type="date"></label></div>
-            <p class="small">Confirmed items · New York time</p><div id="totals" class="totals"></div><div id="chart"></div>
-            <div class="intake-sources">
-              <h3 id="intake-source-heading">Intake by product</h3>
-              <p id="intake-source-empty" class="small">No intake has been confirmed for this date.</p>
-              <div id="intake-source-details" hidden>
-                <table aria-labelledby="intake-source-heading">
-                  <thead><tr><th scope="col">Product</th><th scope="col">Energy <small>kcal</small></th><th scope="col">Sugar <small>g</small></th><th scope="col">Caffeine <small>mg</small></th></tr></thead>
-                  <tbody id="intake-source-rows"></tbody>
-                </table>
-                <p class="small">Percentages are shares of the day’s known totals.</p>
+
+        <!-- 1. Dark Editorial AI Insight Hero + Ask My Shelf -->
+        <section id="coach-card" class="card hero-coach" data-status="optimal" aria-labelledby="coach-heading">
+          <div class="hero-coach-head">
+            <div class="hero-title-group">
+              <span class="hero-eyebrow">✦ AI Health &amp; Metabolism Pulse</span>
+              <h2 id="coach-heading">Daily Shelf-to-Body Synthesis</h2>
+            </div>
+            <div class="coach-actions">
+              <span id="coach-engine" class="hero-meta-tag">Local rule engine</span>
+              <button type="button" id="analyze-btn" class="hero-cta">↻ Refresh Insight</button>
+            </div>
+          </div>
+          <p id="coach-stale" class="coach-stale" hidden>New shelf or biometric activity detected — click Refresh Insight to update.</p>
+          <div id="coach-output" class="coach-output">
+            <p class="hero-loading">Synthesizing shelf intake against your 7-day wearable baseline…</p>
+          </div>
+          <div class="ask-shelf-box">
+            <div class="ask-chips" role="group" aria-label="Quick shelf questions">
+              <button type="button" class="ask-chip" data-ask="Can I still have a coffee right now?">☕ Can I have coffee now?</button>
+              <button type="button" class="ask-chip" data-ask="What is the best pick on my shelf right now?">✨ Best pick on my shelf?</button>
+              <button type="button" class="ask-chip" data-ask="How are my HRV, heart rate, and burn looking?">❤️ Why is my HRV / HR shifting?</button>
+            </div>
+            <form id="ask-form" class="ask-form">
+              <input id="ask-input" name="question" maxlength="300" placeholder="Ask your shelf anything (e.g., Should I grab a snack or skip caffeine?)" required>
+              <button type="submit" id="ask-btn" class="hero-cta">Ask</button>
+            </form>
+            <div id="ask-answer" class="ask-answer" hidden></div>
+          </div>
+          <p class="coach-disclaimer">Educational &amp; wellness prototype only — not medical advice, diagnosis, or treatment. AI insights and biometric correlations are estimates based on logged intake and wearable summaries.</p>
+        </section>
+
+        <!-- 2. Dedicated Full-Width Passive Auto-Log Widget -->
+        <section id="auto-log-widget" class="autolog-widget" data-active="false" aria-labelledby="autolog-heading">
+          <div class="autolog-main">
+            <span id="autolog-icon" class="autolog-badge" aria-hidden="true">✋</span>
+            <div>
+              <div class="autolog-title-row">
+                <h2 id="autolog-heading">Passive Auto-Log</h2>
+                <span id="autolog-mode-chip" class="autolog-chip">Manual Confirm</span>
+              </div>
+              <p id="autolog-desc" class="autolog-desc">Every shelf grab pauses in Action Required until you confirm it. Turn ON for zero-friction automatic logging.</p>
+            </div>
+          </div>
+          <button type="button" id="auto-log-toggle" class="switch-control large" role="switch" aria-checked="false" aria-labelledby="autolog-heading">
+            <span id="autolog-state-text" class="switch-state-text">OFF</span>
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </button>
+        </section>
+
+        <!-- 3. Interactive Hardware Simulator Action Strip (Demo mode only) -->
+        <section id="simulator" class="sim-bar" aria-label="Interactive rack simulator" hidden>
+          <div class="sim-bar-left">
+            <span class="sim-title">⚡ Try the Rack</span>
+            <label class="sim-slot-pick">
+              <span class="sr-only">Shelf slot</span>
+              <select id="sim-lane">
+                <option value="1">1 · Cold brew</option>
+                <option value="2">2 · Oat bar</option>
+                <option value="3">3 · Sparkling tea</option>
+              </select>
+            </label>
+            <div class="sim-buttons">
+              <button type="button" class="sim-btn primary" data-sim="remove">− Take 1</button>
+              <button type="button" class="sim-btn" data-sim="add">+ Restock</button>
+              <button type="button" class="sim-btn" data-sim="noise">~ Bump Noise</button>
+              <button type="button" id="offline" class="sim-btn" data-sim="offline">Go Offline</button>
+              <button type="button" id="reset-demo-btn" class="sim-btn danger-subtle" title="Restore clean initial demo data">↺ Reset Demo</button>
+            </div>
+          </div>
+          <p id="queue-status" class="sim-status"></p>
+        </section>
+
+        <!-- 4. Contextual Review Strip (only visible when pending events exist) -->
+        <section id="review-strip" class="card review-strip" hidden>
+          <div class="section-heading">
+            <div>
+              <h2>Action required <span id="pending-count" class="count-badge">0</span></h2>
+              <p id="review-mode-hint" class="small">Confirm what you took, or turn on Passive Auto-Log above for zero-click tracking.</p>
+            </div>
+          </div>
+          <div id="pending" class="pending-grid"></div>
+        </section>
+
+        <!-- 5. Asymmetric Bento: Nutrition Rings / 7-Day Trend + Physical Shelf -->
+        <div class="bento-main">
+          <section class="card nutrition-card" aria-labelledby="nutrition-heading">
+            <div class="section-heading">
+              <div>
+                <span class="section-kicker">Shelf + Calendar Intake</span>
+                <h2 id="nutrition-heading">Today’s Nutrition</h2>
+              </div>
+              <div class="segmented-control compact" role="group" aria-label="Nutrition view">
+                <button type="button" class="seg-btn active" data-nutri-mode="today">Today</button>
+                <button type="button" class="seg-btn" data-nutri-mode="trend">7-Day Trend</button>
               </div>
             </div>
-            <div id="notices"></div>
+
+            <div id="nutri-today-pane">
+              <div id="totals" class="rings-grid"></div>
+              <div class="sources-wrap">
+                <div class="sources-head">
+                  <h3 id="intake-source-heading">Logged items</h3>
+                  <button type="button" class="action-link" data-view="calendar">Open Calendar +</button>
+                </div>
+                <p id="intake-source-empty" class="small">No intake logged yet today. Grab an item above or tap + Quick Log.</p>
+                <div id="intake-source-chips" class="source-chips" hidden></div>
+              </div>
+              <div id="notices" class="notices-stack"></div>
+              <div class="rhythm-wrap">
+                <h3>3-hour intake rhythm</h3>
+                <div id="chart"></div>
+              </div>
+            </div>
+
+            <div id="nutri-trend-pane" hidden>
+              <div class="trend-controls">
+                <span class="small">Past 7 days vs your average</span>
+                <div class="segmented-control compact" role="group" aria-label="Trend metric">
+                  <button type="button" class="seg-btn active" data-trend-metric="caffeine_mg">Caffeine</button>
+                  <button type="button" class="seg-btn" data-trend-metric="calories">Energy</button>
+                  <button type="button" class="seg-btn" data-trend-metric="sugar_g">Sugar</button>
+                </div>
+              </div>
+              <div id="trend-chart" class="trend-chart"></div>
+            </div>
+          </section>
+
+          <section class="card shelf-card" aria-labelledby="shelf-heading">
+            <div class="section-heading">
+              <div>
+                <span class="section-kicker">Hardware Inventory</span>
+                <h2 id="shelf-heading">Physical Shelf Rack</h2>
+              </div>
+              <button type="button" class="action-link" data-view="products">Configure Slots ↗</button>
+            </div>
+            <div id="lanes" class="shelf-slots"><p class="small">Loading your rack…</p></div>
+            <div id="recent-auto" class="recent-auto" hidden></div>
           </section>
         </div>
-        <details id="simulator" class="simulator" hidden open><summary>Try the rack <span>Synthetic data · no hardware needed</span></summary><div class="sim-controls"><label>Lane<select id="sim-lane"><option value="1">1 · Cold brew</option><option value="2">2 · Oat bar</option><option value="3">3 · Sparkling tea</option></select></label><button data-sim="remove">Take one</button><button data-sim="add" class="secondary">Put one back / refill</button><button data-sim="noise" class="secondary">Test small noise</button><button id="offline" data-sim="offline" class="text-button">Go offline</button></div><p id="queue-status" class="small"></p></details>
-      </section>
-      <section id="view-products" class="view" hidden>
-        <div class="form-layout"><form id="product-form" class="form-panel">
-          <h2>Set up a lane</h2><p>Use one product per lane. Drain the device queue before changing a product or baseline.</p>
-          <label>Lane<select name="lane_id" id="product-lane"><option value="1">Lane 1</option><option value="2">Lane 2</option><option value="3">Lane 3</option></select></label>
-          <div class="photo-box"><label>Nutrition label photo<input type="file" id="photo" accept="image/jpeg,image/png" capture="environment"></label><button id="extract" type="button" class="secondary">Read label photo</button><p id="label-config" class="small">Review the extracted values before saving.</p><p id="label-status" role="status"></p></div>
-          <label>Product name<input name="name" maxlength="80" required></label>
-          <div class="form-grid"><label>Packaged item weight (g)<input name="unit_g" type="number" min="20" max="5000" step=".01" required></label><label>Items currently on tray<input name="count" type="number" min="0" max="100" step="1" required></label></div>
-          <p class="small">Supports items of 20 g or more. Weigh a complete item, including packaging, separately from the label’s net food weight.</p>
-          <label>Label values are given<select name="basis"><option value="per_item">Per whole item / container</option><option value="per_serving">Per serving</option><option value="per_100g">Per 100 g</option></select></label>
-          <div class="form-grid"><label>Servings per whole item<input name="servings" type="number" min=".01" max="100" step=".01"></label><label>Net food weight (g)<input name="net_g" type="number" min=".01" max="5000" step=".01"></label></div>
-          <div class="form-grid thirds"><label>Energy (kcal)<input name="calories" type="number" min="0" max="10000" step=".01"></label><label>Sugar (g)<input name="sugar_g" type="number" min="0" max="10000" step=".01"></label><label>Caffeine (mg)<input name="caffeine_mg" type="number" min="0" max="10000" step=".01"></label></div>
-          <p class="small">Leave unlisted nutrients blank. A blank value stays unknown.</p>
-          <label class="check"><input name="reviewed" type="checkbox" required> I checked the label, units, packaged weight and current item count.</label>
-          <button type="submit">Save product & baseline</button>
-        </form><aside class="guide-panel"><h2>From label to daily total</h2><ol><li><strong>Read the label</strong><p>Enter its values or upload a clear photo.</p></li><li><strong>Check the serving basis</strong><p>Two servings per pack means twice the per-serving nutrition.</p></li><li><strong>Confirm when you eat</strong><p>Removing a product creates a review item. It does not add calories until you confirm.</p></li></ol><p>Changing a baseline increments the lane revision. In hardware mode, stop tray use and resync device configuration before continuing.</p></aside></div>
-      </section>
-      <section id="view-activity" class="view" hidden><div class="section-heading"><h2>Rack history</h2><button id="export" class="secondary">Export records</button></div><p class="small">Includes unresolved changes and the 500 most recent events. Export includes the full audit history.</p><div id="history" class="history"></div></section>
-      <section id="view-settings" class="view" hidden>
-        <form id="settings-form" class="form-panel narrow">
-          <h2>Your reminders</h2>
-          <label>Caffeine cutoff · New York time<input name="caffeine_cutoff" type="time" required></label>
-          <p class="small">Confirmed caffeine at or after the cutoff triggers a reminder.</p>
-          <div class="form-grid thirds">
-            <label>Daily caffeine limit (mg)<input name="caffeine_limit_mg" type="number" min="0" max="10000" step="1" aria-describedby="daily-limit-help"></label>
-            <label>Daily calorie limit (kcal)<input name="calorie_limit_kcal" type="number" min="0" max="100000" step="1" aria-describedby="daily-limit-help"></label>
-            <label>Daily sugar limit (g)<input name="sugar_limit_g" type="number" min="0" max="10000" step="1" aria-describedby="daily-limit-help"></label>
+
+        <!-- 6. Wearable Baseline with Visual Deviation Gauges -->
+        <section class="card wearable-card" aria-labelledby="wearable-heading">
+          <div class="wearable-head">
+            <div>
+              <span class="section-kicker">Wearable Context · Apple Health</span>
+              <div class="wearable-title-row">
+                <h2 id="wearable-heading">Body &amp; Metabolism Signals</h2>
+                <span id="wearable-preset-label" class="meta-tag">Balanced baseline</span>
+                <span id="wearable-burn-badge" class="meta-tag" hidden></span>
+              </div>
+              <p class="small">Live physiological baseline fused into the AI pulse above. Compare real Apple Watch data or test scenarios.</p>
+            </div>
+            <div class="segmented-control" role="group" aria-label="Wearable scenarios">
+              <button type="button" class="seg-btn" id="preset-apple-btn" data-preset="apple_health" hidden>🍎 Apple Watch</button>
+              <button type="button" class="seg-btn" data-preset="balanced">⚖ Balanced</button>
+              <button type="button" class="seg-btn" data-preset="caffeine_stress">⚡ Caffeine Spike</button>
+              <button type="button" class="seg-btn" data-preset="active_deficit">🏃 Active Burn</button>
+            </div>
           </div>
-          <p id="daily-limit-help" class="small">Leave a limit blank to turn off that alert. Limits use confirmed intake with known label values.</p>
-          <label>Low-stock reminder at this many items<input name="low_stock" type="number" min="0" max="20" step="1" required></label>
-          <button>Save preferences</button>
-        </form>
-        <section class="device-panel"><h2>Phone reminders</h2><p id="ntfy-status" role="status"></p><p class="small">Confirm consumption to send an intake summary. <span id="intake-push-status"></span></p><button id="ntfy-test" type="button" class="secondary" disabled>Send test notification</button><p id="ntfy-test-result" role="status"></p></section>
-        <section class="device-panel"><h2>Device activity</h2><div id="devices"></div><p class="small">Last event time is not a live heartbeat. Check the device serial console for current sensor and connection status.</p></section>
+          <div id="wearable-metrics" class="wearable-metrics"></div>
+          <details class="wearable-editor">
+            <summary>Customize biometric numbers</summary>
+            <form id="wearable-form" class="wearable-form">
+              <div class="form-grid four">
+                <label>Resting HR (bpm)<input name="resting_hr_bpm" type="number" min="35" max="160" step="any" required></label>
+                <label>HRV (ms)<input name="hrv_ms" type="number" min="10" max="180" step="any" required></label>
+                <label>Blood Oxygen (%)<input name="spo2_pct" type="number" min="85" max="100" step="any" required></label>
+                <label>Wrist Temp Δ (°C)<input name="wrist_temp_delta_c" type="number" min="-2" max="3" step="any" required></label>
+                <label>Steps<input name="steps" type="number" min="0" max="60000" step="1" required></label>
+                <label>Active Energy (kcal)<input name="active_kcal" type="number" min="0" max="5000" step="any" required></label>
+                <label>Body Weight (kg)<input name="weight_kg" type="number" min="30" max="250" step="any" required></label>
+                <label>Sleep (hours)<input name="sleep_hours" type="number" min="0" max="16" step="any" required></label>
+              </div>
+              <button type="submit" class="secondary">Apply custom biometrics</button>
+            </form>
+          </details>
+        </section>
       </section>
-      <footer>Smart Pantry Rack <span>Inventory + nutrition awareness</span></footer>
+
+      <!-- NEW: Google Calendar-Style Intake & Biometrics Scheduler -->
+      <section id="view-calendar" class="view" hidden>
+        <div class="card calendar-card">
+          <div class="cal-toolbar">
+            <div class="cal-nav-group">
+              <button type="button" id="cal-prev" class="secondary cal-nav-btn" aria-label="Previous range">‹</button>
+              <button type="button" id="cal-today" class="secondary cal-nav-btn">Today</button>
+              <button type="button" id="cal-next" class="secondary cal-nav-btn" aria-label="Next range">›</button>
+              <h2 id="cal-range-title" class="cal-range-title">Week</h2>
+            </div>
+            <div class="segmented-control" role="group" aria-label="Calendar view scale">
+              <button type="button" class="seg-btn" data-cal-view="day">Day</button>
+              <button type="button" class="seg-btn active" data-cal-view="week">Week</button>
+              <button type="button" class="seg-btn" data-cal-view="month">Month</button>
+            </div>
+            <button type="button" id="open-quicklog">+ Quick Log</button>
+          </div>
+          <div id="cal-summary" class="cal-summary"></div>
+          <div id="cal-grid" class="cal-grid"></div>
+        </div>
+      </section>
+
+      <section id="view-products" class="view" hidden>
+        <div class="form-layout">
+          <form id="product-form" class="card form-panel">
+            <div class="section-heading">
+              <div>
+                <span class="section-kicker">Shelf Setup</span>
+                <h2>Configure a pantry slot</h2>
+                <p class="small">Snap the label once, pick an icon, and restock the same item anytime.</p>
+              </div>
+            </div>
+            <div id="lane-tabs" class="lane-tabs" role="tablist" aria-label="Choose shelf slot">
+              <button type="button" class="lane-tab active" data-lane-pick="1">Slot 1</button>
+              <button type="button" class="lane-tab" data-lane-pick="2">Slot 2</button>
+              <button type="button" class="lane-tab" data-lane-pick="3">Slot 3</button>
+            </div>
+            <label class="sr-only">Lane
+              <select name="lane_id" id="product-lane">
+                <option value="1">Lane 1</option>
+                <option value="2">Lane 2</option>
+                <option value="3">Lane 3</option>
+              </select>
+            </label>
+            <div class="photo-box">
+              <div class="photo-head">
+                <div>
+                  <strong>Scan nutrition label</strong>
+                  <p id="label-config" class="small">Choose a label photo to auto-fill nutrition fields.</p>
+                </div>
+                <button id="extract" type="button" class="secondary" disabled>Read label photo</button>
+              </div>
+              <div class="photo-input-row">
+                <label class="file-pick">Choose JPEG or PNG (under 1 MB)<input type="file" id="photo" accept="image/jpeg,image/png" capture="environment"></label>
+                <img id="photo-preview" class="photo-preview" alt="Selected nutrition label preview" hidden>
+              </div>
+              <p id="label-status" class="small" role="status"></p>
+            </div>
+            <div class="icon-field">
+              <span class="field-title">Choose a pantry icon</span>
+              <input type="hidden" name="icon" id="product-icon" value="pantry">
+              <div id="icon-picker" class="icon-picker" role="radiogroup" aria-label="Choose pantry icon"></div>
+            </div>
+            <label>Product name<input name="name" maxlength="80" required></label>
+            <div class="form-grid">
+              <label>Packaged weight (g)<input name="unit_g" type="number" min="20" max="5000" step=".01" required></label>
+              <label>Items currently on slot<input name="count" type="number" min="0" max="100" step="1" required></label>
+            </div>
+            <label>Nutrition label basis
+              <select name="basis" id="product-basis">
+                <option value="per_item">Per whole item / container</option>
+                <option value="per_serving">Per serving</option>
+                <option value="per_100g">Per 100 g</option>
+              </select>
+            </label>
+            <div id="basis-extra-grid" class="form-grid" hidden>
+              <label id="servings-wrap" hidden>Servings per item<input name="servings" type="number" min=".01" max="100" step=".01"></label>
+              <label id="net-g-wrap" hidden>Net food weight (g)<input name="net_g" type="number" min=".01" max="5000" step=".01"></label>
+            </div>
+            <div class="form-grid thirds">
+              <label>Energy (kcal)<input name="calories" type="number" min="0" max="10000" step=".01"></label>
+              <label>Sugar (g)<input name="sugar_g" type="number" min="0" max="10000" step=".01"></label>
+              <label>Caffeine (mg)<input name="caffeine_mg" type="number" min="0" max="10000" step=".01"></label>
+            </div>
+            <p class="small">Leave unlisted nutrients blank so they stay marked unknown.</p>
+            <label class="check"><input name="reviewed" type="checkbox" required> I confirmed the label values, packaged weight, and starting count.</label>
+            <button type="submit">Save to pantry slot</button>
+          </form>
+
+          <aside class="card guide-panel">
+            <span class="section-kicker">Live Slot Preview</span>
+            <h2>How it looks on your shelf</h2>
+            <div id="slot-live-preview" class="slot-live-preview"></div>
+            <div id="slot-macro-preview" class="slot-macro-preview"></div>
+            <hr class="soft-rule">
+            <h3>Zero-friction workflow</h3>
+            <ol>
+              <li><strong>Scan once</strong><p>Capture the nutrition label when you first introduce a drink or snack.</p></li>
+              <li><strong>Restock anytime</strong><p>Drop more of the same item onto this slot without re-entering nutrition.</p></li>
+              <li><strong>Auto-log grabs</strong><p>Every pickup flows automatically into Today’s Rings &amp; AI Health Pulse.</p></li>
+            </ol>
+          </aside>
+        </div>
+      </section>
+
+      <section id="view-activity" class="view" hidden>
+        <div class="card">
+          <div class="section-heading">
+            <div>
+              <span class="section-kicker">Audit Log</span>
+              <h2>Shelf activity</h2>
+              <p class="small">Filter physical grabs, restocks, returns, and dismissals.</p>
+            </div>
+            <button id="export" type="button" class="secondary">Export JSON</button>
+          </div>
+          <div class="timeline-filters">
+            <div class="segmented-control compact" role="group" aria-label="Filter by status">
+              <button type="button" class="seg-btn active" data-tl-status="all">All</button>
+              <button type="button" class="seg-btn" data-tl-status="consumed">Consumed</button>
+              <button type="button" class="seg-btn" data-tl-status="refill">Restock</button>
+              <button type="button" class="seg-btn" data-tl-status="returned">Returned</button>
+              <button type="button" class="seg-btn" data-tl-status="dismissed">Dismissed</button>
+            </div>
+            <label class="tl-slot-filter">
+              <span class="sr-only">Filter by slot</span>
+              <select id="tl-slot">
+                <option value="all">All slots</option>
+                <option value="1">Slot 1</option>
+                <option value="2">Slot 2</option>
+                <option value="3">Slot 3</option>
+              </select>
+            </label>
+          </div>
+          <div id="history" class="history"></div>
+        </div>
+      </section>
+
+      <section id="view-settings" class="view" hidden>
+        <div class="settings-grid">
+          <div class="card rules-panel">
+            <div class="section-heading">
+              <div>
+                <span class="section-kicker">Automations &amp; Guardrails</span>
+                <h2>Intake Rules &amp; Alerts</h2>
+                <p class="small">Set hourly, daily, or weekly goals, cutoff times, and push alert triggers for any nutrient.</p>
+              </div>
+              <button type="button" id="new-rule-btn">+ New Rule</button>
+            </div>
+
+            <div class="templates-block">
+              <span class="field-title">Quick templates (1-click add)</span>
+              <div id="rule-templates" class="rule-templates"></div>
+            </div>
+
+            <div id="rules-list" class="rules-list"></div>
+          </div>
+
+          <div class="settings-side">
+            <form id="settings-form" class="card form-panel">
+              <span class="section-kicker">Shelf &amp; Ring Defaults</span>
+              <h2>Rack &amp; Ring Thresholds</h2>
+              <label class="check"><input name="auto_log" type="checkbox"> Passive Auto-Log (automatically log normal shelf removals without confirmation)</label>
+              <label>Default Caffeine cutoff · NY time<input name="caffeine_cutoff" type="time" required></label>
+              <div class="form-grid thirds">
+                <label>Ring Caffeine (mg)<input name="caffeine_limit_mg" type="number" min="0" max="10000" step="1" placeholder="400" aria-describedby="daily-limit-help"></label>
+                <label>Ring Calories (kcal)<input name="calorie_limit_kcal" type="number" min="0" max="100000" step="1" placeholder="2000" aria-describedby="daily-limit-help"></label>
+                <label>Ring Sugar (g)<input name="sugar_limit_g" type="number" min="0" max="10000" step="1" placeholder="36" aria-describedby="daily-limit-help"></label>
+              </div>
+              <p id="daily-limit-help" class="small settings-help">Controls the Today hero rings. Leave blank to use standard daily references.</p>
+              <label>Low-stock alert threshold (items)<input name="low_stock" type="number" min="0" max="20" step="1" required></label>
+              <button>Save defaults</button>
+            </form>
+
+            <section class="card device-panel">
+              <span class="section-kicker">Mobile Push</span>
+              <h2>Phone alerts (ntfy)</h2>
+              <p id="ntfy-status" class="small" role="status"></p>
+              <p class="small"><span id="intake-push-status"></span></p>
+              <button id="ntfy-test" type="button" class="secondary" disabled>Send test alert</button>
+              <p id="ntfy-test-result" class="small" role="status"></p>
+            </section>
+            <section class="card device-panel">
+              <span class="section-kicker">Hardware &amp; Data</span>
+              <h2>Connected shelf &amp; Apple Watch</h2>
+              <div id="apple-health-status" class="small"></div>
+              <div id="devices"></div>
+              <details class="setup-details">
+                <summary>Developer setup notes</summary>
+                <p class="small">Optional server environment variables: <code>GEMINI_API_KEY</code> for label OCR &amp; LLM insights, <code>NTFY_TOPIC</code> for phone alerts, and <code>tools/import_apple_health.py</code> to refresh Apple Watch data.</p>
+              </details>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <div class="footer-top">
+          <span>Smart Pantry · Passive Shelf Intelligence</span>
+          <span>EECS E4764 · Group 24</span>
+        </div>
+        <p class="footer-disclaimer">Disclaimer: Smart Pantry is an academic AIoT course prototype for personal wellness exploration only. Nutrition totals, automation alerts, and AI insights are informational estimates and are not intended as medical advice, diagnosis, or treatment.</p>
+      </footer>
     </div>
   </main>
-  <dialog id="action-dialog" aria-labelledby="action-title"><form id="action-form"><div class="section-heading"><h2 id="action-title"></h2><button type="button" id="close-dialog" class="icon-button" aria-label="Close dialog">×</button></div><p id="action-description"></p><div id="action-fields"></div><p id="action-error" class="error" role="alert"></p><div class="dialog-actions"><button type="button" id="cancel-dialog" class="secondary">Cancel</button><button id="confirm-action">Confirm</button></div></form></dialog>
+
+  <!-- Reformed Quick-Log Modal (Liquids oz/ml + Brand Variants + Solid Portion Anchors + Shelf Picks) -->
+  <dialog id="quicklog-dialog" class="quicklog-dialog" aria-labelledby="ql-title">
+    <form id="quicklog-form">
+      <div class="section-heading">
+        <div>
+          <span class="section-kicker">Zero-Search Quick Log</span>
+          <h2 id="ql-title">Log drink, snack, or meal</h2>
+        </div>
+        <button type="button" id="ql-close" class="icon-button" aria-label="Close Quick Log">×</button>
+      </div>
+
+      <div class="ql-when">
+        <label>Date<input id="ql-day" name="day" type="date" required></label>
+        <label>Time (NY)<input id="ql-time" name="time" type="time" required></label>
+      </div>
+
+      <div id="ql-categories" class="segmented-control" role="tablist" aria-label="Food or drink category">
+        <button type="button" class="seg-btn active" data-ql-cat="sodas">🥤 Sodas &amp; Drinks</button>
+        <button type="button" class="seg-btn" data-ql-cat="coffee">☕ Coffee &amp; Energy</button>
+        <button type="button" class="seg-btn" data-ql-cat="snacks">🍪 Snacks</button>
+        <button type="button" class="seg-btn" data-ql-cat="meals">🍽️ Meals</button>
+        <button type="button" class="seg-btn" data-ql-cat="shelf">📦 My Shelf</button>
+      </div>
+
+      <div id="ql-items" class="ql-items"></div>
+      <div id="ql-variants-wrap" class="ql-subblock" hidden>
+        <span class="field-title">Style / Variant</span>
+        <div id="ql-variants" class="chip-row"></div>
+      </div>
+      <div id="ql-portions-wrap" class="ql-subblock">
+        <div class="ql-portion-head">
+          <span id="ql-portion-title" class="field-title">Container / Portion Size</span>
+          <label class="ql-custom-amt">
+            <span id="ql-amount-label">ml</span>
+            <input id="ql-amount" type="number" min="0.1" max="5000" step="any">
+          </label>
+        </div>
+        <div id="ql-portions" class="chip-row"></div>
+      </div>
+
+      <div class="ql-macros-box">
+        <label>Name<input id="ql-name" name="name" maxlength="80" required></label>
+        <div class="form-grid four">
+          <label>Energy (kcal)<input id="ql-cal" type="number" min="0" max="5000" step="any"></label>
+          <label>Sugar (g)<input id="ql-sugar" type="number" min="0" max="500" step="any"></label>
+          <label>Caffeine (mg)<input id="ql-caff" type="number" min="0" max="2000" step="any"></label>
+          <label>Protein (g)<input id="ql-protein" type="number" min="0" max="500" step="any"></label>
+        </div>
+      </div>
+
+      <p id="ql-error" class="error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="ql-cancel" class="secondary">Cancel</button>
+        <button type="submit" id="ql-submit">Log to Calendar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rule-dialog" class="rule-dialog" aria-labelledby="rl-title">
+    <form id="rule-form">
+      <div class="section-heading">
+        <div>
+          <span class="section-kicker">Rule Builder</span>
+          <h2 id="rl-title">Create intake rule</h2>
+        </div>
+        <button type="button" id="rl-close" class="icon-button" aria-label="Close rule builder">×</button>
+      </div>
+      <input type="hidden" id="rl-id">
+      <label>Rule name<input id="rl-name" maxlength="60" placeholder="e.g. Afternoon Caffeine Guardrail" required></label>
+      <div class="form-grid">
+        <label>Nutrient / Component
+          <select id="rl-nutrient">
+            <option value="caffeine_mg">☕ Caffeine (mg)</option>
+            <option value="water_ml">💧 Water / Hydration (ml)</option>
+            <option value="sugar_g">🍬 Sugar (g)</option>
+            <option value="calories">🔥 Calories (kcal)</option>
+            <option value="protein_g">💪 Protein (g)</option>
+          </select>
+        </label>
+        <label>Time window
+          <select id="rl-window">
+            <option value="daily">Daily total</option>
+            <option value="hourly">Hourly burst (60 min)</option>
+            <option value="weekly">Weekly rolling (7 days)</option>
+          </select>
+        </label>
+      </div>
+      <div class="form-grid">
+        <label>Rule type
+          <select id="rl-condition">
+            <option value="max">Alert when exceeds (&gt;)</option>
+            <option value="min">Goal target (≥)</option>
+          </select>
+        </label>
+        <label>Threshold (<span id="rl-unit">mg</span>)
+          <input id="rl-threshold" type="number" min="0" max="100000" step="any" required>
+        </label>
+      </div>
+      <div class="rl-cutoff-box">
+        <label class="check"><input id="rl-use-cutoff" type="checkbox"> Also trigger if logged after a cutoff time (NY)</label>
+        <label id="rl-cutoff-wrap" hidden>Cutoff time (NY)
+          <input id="rl-cutoff" type="time" value="15:00">
+        </label>
+      </div>
+      <label>Alert channel
+        <select id="rl-action">
+          <option value="both">Dashboard banner + Phone push (ntfy)</option>
+          <option value="dashboard">Dashboard alert only</option>
+          <option value="push">Phone push (ntfy) only</option>
+        </select>
+      </label>
+      <p id="rl-error" class="error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="rl-cancel" class="secondary">Cancel</button>
+        <button type="submit" id="rl-submit">Save Rule</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="action-dialog" aria-labelledby="action-title">
+    <form id="action-form">
+      <div class="section-heading">
+        <h2 id="action-title"></h2>
+        <button type="button" id="close-dialog" class="icon-button" aria-label="Close dialog">×</button>
+      </div>
+      <p id="action-description"></p>
+      <div id="action-fields"></div>
+      <p id="action-error" class="error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="cancel-dialog" class="secondary">Cancel</button>
+        <button id="confirm-action">Confirm</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

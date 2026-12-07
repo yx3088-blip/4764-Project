@@ -1,5 +1,7 @@
 # 接线与固件
 
+> 2026-12-07 更新：当前同一托盘 A/B 双传感器 USB 联动使用 [USB_INVENTORY](USB_INVENTORY.md)。下文包含早期单路或独立 Wi-Fi 固件流程；校准、库存与通知功能以新指南和最新 [验证记录](TEST_RESULTS.md) 为准。
+
 本页是速查表。第一次动手请读 [组装、焊接、接线：一步一步做](BUILD_STEP_BY_STEP.md)；材料和 USB 测试见 [材料与组装安排](ASSEMBLY.md)。电脑环境先按 [Mac](SETUP_MAC.md) 或 [Windows](SETUP_WINDOWS.md) 创建项目内 `.venv`；USB 原始计数网页见 [USB 实时面板](USB_LIVE.md)。实际重量与库存联动需先完成机械固定和每路校准；配置文件可按下文先准备。
 
 硬件：QT Py ESP32-S3（PID 5426，8 MB flash、无 PSRAM），三组 5 kg load cell + Adafruit HX711（PID 5974）。两只额外 load cell 和一块 HX711 可留作备用。

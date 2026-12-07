@@ -1,5 +1,7 @@
 # 用 USB 在网页上看 HX711 的实时变化（Mac / Windows）
 
+> 2026-12-07 更新：当前同一托盘 A/B 双传感器 USB 联动使用 [USB_INVENTORY](USB_INVENTORY.md)。下文包含早期单路或独立 Wi-Fi 固件流程；校准、库存与通知功能以新指南和最新 [验证记录](TEST_RESULTS.md) 为准。
+
 第一路 HX711 已接到 QT Py 的 A0（DATA，GPIO18）和 A1（SCK，GPIO17），并且在板上能用 `HX711(18, 17)` 读出数字时，就可以把这路信号显示在网页上。电脑通过 USB 启动临时采样脚本，在板子的 RAM 中运行，无需刷机、Wi-Fi 或克数校准。[mpremote 官方说明](https://docs.micropython.org/en/latest/reference/mpremote.html)
 
 ## 1. 从完整项目启动

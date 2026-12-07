@@ -1,5 +1,7 @@
 # 验收
 
+> 2026-12-07 更新：当前同一托盘 A/B 双传感器 USB 联动使用 [USB_INVENTORY](USB_INVENTORY.md)。下文包含早期单路或独立 Wi-Fi 固件流程；校准、库存与通知功能以新指南和最新 [验证记录](TEST_RESULTS.md) 为准。
+
 截至 2026-12-02：已确认 Mac 上的 MicroPython/REPL、VIN 与 VIO 同接 3V、L 档原始计数变化。尚未完成机械固定、每路克数校准或可靠的重复加载/卸载；Mac + QT Py 的 USB 网页实际串流也尚未由用户确认。Python 48/48、网页状态 3/3 是此前的软件验证记录，见 [TEST_RESULTS.md](TEST_RESULTS.md)，不代表实物验收通过。
 
 ## 电脑验证
