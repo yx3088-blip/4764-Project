@@ -4,7 +4,7 @@ import time
 import network
 import ntptime
 from device_core import Outbox
-from sampling import Sampler
+from sampling import Sampler, resolve_lane_cal
 from hx711 import HX711
 from transport import Client
 
@@ -36,7 +36,9 @@ async def sample(sampler,queue):
     fault_shown=False
     while True:
         for event in sampler.step(time.ticks_ms()):
-            print('Queued',event['event_id'],'lane',event['lane_id'],'grams',event['after_g'])
+            print('Queued', event['event_id'], 'lane', event['lane_id'], '%s -> %s g' % (event['before_g'], event['after_g']))
+        for notice in sampler.pop_notices():
+            print(notice)
         if sampler.ready and not announced:
             print('Rack ready. Hold each placement steady for at least one second.')
             announced=True
@@ -44,9 +46,9 @@ async def sample(sampler,queue):
             print('STOP RACK USE:',sampler.paused_reason,'Uploader remains active.')
             fault_shown=True
         if time.ticks_diff(time.ticks_ms(),last_report)>5000:
-            print('Pending:',len(queue.pending),'Sampling:',sampler.paused_reason or 'active')
+            print('Pending:', len(queue.pending), 'Sampling:', sampler.paused_reason or 'active', '|', sampler.status_summary())
             last_report=time.ticks_ms()
-        await asyncio.sleep(.03)
+        await asyncio.sleep(.004)
 
 
 async def upload(queue,wifi,config,client):
@@ -76,10 +78,21 @@ async def run():
     queue=Outbox('state.json',config['device_id'],config.get('max_pending',64))
     lanes=[]
     for lane in config['lanes']:
-        cal=calibration[str(lane['id'])]
-        if abs(cal['counts_per_g'])<.01:
-            raise ValueError('Invalid calibration')
-        lanes.append((lane,HX711(lane['data_pin'],lane['clock_pin']),cal))
+        cal = resolve_lane_cal(calibration, lane['id'])
+        mode = 'dual_ab' if 'channels' in cal else 'single'
+        data_pin, clock_pin = lane['data_pin'], lane['clock_pin']
+        if mode == 'dual_ab' and cal.get('data_pin') is not None and cal.get('clock_pin') is not None:
+            if (cal['data_pin'], cal['clock_pin']) != (data_pin, clock_pin):
+                print('Note: Lane %s using verified calibration.json pins DATA=%s SCK=%s (config had %s/%s)' % (
+                    lane['id'], cal['data_pin'], cal['clock_pin'], data_pin, clock_pin
+                ))
+            data_pin, clock_pin = cal['data_pin'], cal['clock_pin']
+        if mode == 'dual_ab' and not cal.get('tared', True):
+            print('WARNING: Lane %s is not box-tared yet; run measure_cal.tare(%s).' % (lane['id'], lane['id']))
+        print('Lane %s: %s DATA=%s SCK=%s baseline=%sg' % (
+            lane['id'], mode, data_pin, clock_pin, lane['baseline_g']
+        ))
+        lanes.append((lane, HX711(data_pin, clock_pin), cal))
     wifi=network.WLAN(network.STA_IF)
     wifi.active(True)
     if await connect(wifi,config):

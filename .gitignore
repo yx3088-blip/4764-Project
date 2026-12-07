@@ -8,3 +8,8 @@ __pycache__/
 *.db-shm
 *.log
 .DS_Store
+Group24_Smart_Pantry_GitHub/firmware/config.json
+Group24_Smart_Pantry_GitHub/firmware/calibration.json
+Group24_Smart_Pantry_GitHub/firmware/calibration_backup.json
+Group24_Smart_Pantry_GitHub/firmware/state.json*
+Group24_Smart_Pantry_GitHub/data/hardware.db

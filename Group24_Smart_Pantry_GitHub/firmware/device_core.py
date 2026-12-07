@@ -11,29 +11,46 @@ except ImportError:
 
 
 class Detector:
-    def __init__(self, baseline, threshold=8, spread=2.5, window=5):
+    def __init__(self, baseline, threshold=8, spread=2.5, window=5, settle_ms=0, diff=None):
         self.baseline = baseline
         self.threshold = threshold
         self.spread = spread
         self.window = window
+        self.settle_ms = settle_ms
+        self.diff = diff or (lambda a, b: a - b)
         self.samples = []
+        self.times = []
+        self.stable_since_ms = None
 
-    def feed(self, grams):
+    def feed(self, grams, now_ms=None):
         if not 0 <= grams <= 5000:
             self.samples = []
+            self.times = []
+            self.stable_since_ms = None
             return None
         self.samples.append(grams)
+        self.times.append(now_ms)
         self.samples = self.samples[-self.window:]
-        if len(self.samples) < self.window or max(self.samples)-min(self.samples) > self.spread:
+        self.times = self.times[-self.window:]
+        if len(self.samples) < self.window or max(self.samples) - min(self.samples) > self.spread:
+            self.stable_since_ms = None
             return None
         weight = round(sorted(self.samples)[self.window // 2], 2)
-        if abs(weight-self.baseline) >= self.threshold:
-            return self.baseline, weight
-        return None
+        if abs(weight - self.baseline) < self.threshold:
+            self.stable_since_ms = None
+            return None
+        if self.settle_ms > 0 and now_ms is not None:
+            if self.stable_since_ms is None:
+                self.stable_since_ms = self.times[0] if self.times[0] is not None else now_ms
+            if self.diff(now_ms, self.stable_since_ms) < self.settle_ms:
+                return None
+        return self.baseline, weight
 
     def accept(self, grams):
         self.baseline = grams
         self.samples = []
+        self.times = []
+        self.stable_since_ms = None
 
 
 def digest(text):

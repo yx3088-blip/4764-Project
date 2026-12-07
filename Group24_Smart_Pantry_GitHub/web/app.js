@@ -573,7 +573,7 @@ function render() {
   $('#autolog-icon').textContent = autoLog ? '⚡' : '✋';
   $('#autolog-mode-chip').textContent = autoLog ? 'Live · Zero-Friction' : 'Manual Confirm';
   $('#autolog-desc').textContent = autoLog
-    ? 'Zero-friction tracking active — any item lifted off the shelf logs straight into your daily nutrition & AI insights.'
+    ? 'Zero-friction tracking active — grabs auto-log, quick put-backs (≤ 2 min) auto-cancel, and restocks auto-update stock.'
     : 'Every shelf grab pauses in Action Required until you confirm it. Turn ON for zero-friction automatic logging.';
   $('#autolog-state-text').textContent = autoLog ? 'ON' : 'OFF';
   $('#auto-log-toggle').setAttribute('aria-checked', String(autoLog));
@@ -591,20 +591,28 @@ function render() {
       </div>
       <p>Slot ${e.lane_id} · ${e.units == null ? fmt(Math.abs(e.payload.after_g - e.payload.before_g)) + ' g change' : e.units + ' item' + (e.units === 1 ? '' : 's')} · ${time(e.payload.captured_at)}</p>
       <div class="event-actions">
-        ${e.status === 'review' ? actionButton(e, 'review', 'Review count') : e.kind === 'removal' ? actionButton(e, 'consume', 'Confirm consumed') : actionButton(e, 'refill', 'Restock') + actionButton(e, 'return', 'Returned', true)}
+        ${e.status === 'review' ? actionButton(e, 'review', 'Review count') : e.kind === 'removal' ? actionButton(e, 'consume', 'Confirm consumed') : actionButton(e, 'refill', 'Restock') + (state.events.some(r => PantryUI.canReturn(r, e)) ? actionButton(e, 'return', 'Returned', true) : '')}
         ${actionButton(e, 'dismiss', e.kind === 'removal' ? 'Not eaten' : 'Ignore', true)}
       </div>
     </article>`).join('');
 
-  const recentConsumed = autoLog ? state.events.filter(e => e.status === 'consumed').slice(0, 3) : [];
+  const recentAuto = autoLog
+    ? state.events.filter(e => e.status === 'consumed' || e.status === 'refill' || (e.status === 'returned' && e.kind === 'addition')).slice(0, 4)
+    : [];
   const recentEl = $('#recent-auto');
-  recentEl.hidden = !recentConsumed.length;
-  recentEl.innerHTML = recentConsumed.length
-    ? `<h3>Recently auto-logged</h3>` + recentConsumed.map(e => `
+  recentEl.hidden = !recentAuto.length;
+  recentEl.innerHTML = recentAuto.length
+    ? `<h3>Recently auto-handled</h3>` + recentAuto.map(e => {
+        const verb = e.status === 'refill' ? 'Restocked' : e.status === 'returned' ? 'Auto-returned' : 'Logged';
+        const actionHtml = e.status === 'consumed'
+          ? `<button type="button" class="secondary undo-btn" data-undo="${esc(e.id)}">Undo</button>`
+          : `<span class="tl-badge ${esc(e.status)}">${verb}</span>`;
+        return `
         <div class="auto-row">
-          <div><strong>${iconEmoji(e.product.icon)} ${esc(e.product.name)}</strong><small>Slot ${e.lane_id} · ${e.units} item(s) · ${time(e.payload.captured_at)}</small></div>
-          <button type="button" class="secondary undo-btn" data-undo="${esc(e.id)}">Undo</button>
-        </div>`).join('')
+          <div><strong>${iconEmoji(e.product.icon)} ${esc(e.product.name)}</strong><small>Slot ${e.lane_id} · ${e.units} item(s) · ${verb} · ${time(e.payload.captured_at)}</small></div>
+          ${actionHtml}
+        </div>`;
+      }).join('')
     : '';
 
   renderNutritionRings();

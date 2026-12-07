@@ -28,6 +28,7 @@ RULE_NUTRIENTS = {
 }
 RULE_WINDOWS = ('hourly', 'daily', 'weekly')
 RULE_CONDITIONS = ('max', 'min')
+AUTO_RETURN_WINDOW_S = 120
 RULE_ACTIONS = ('dashboard', 'push', 'both')
 
 DEFAULT_RULES = [
@@ -298,10 +299,33 @@ class Store:
             kind = 'removal' if after < before else 'addition'
             status = 'pending' if units else 'review'
             settings = json.loads(c.execute("SELECT value FROM meta WHERE key='settings'").fetchone()[0])
-            auto_consume = (kind == 'removal' and status == 'pending' and bool(settings.get('auto_log')))
-            event_status = 'consumed' if auto_consume else status
-            c.execute('INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)',
-                      (e['event_id'],e['device_id'],seq,fingerprint,encode(e),row['product'],lane,kind,event_status,units,utcnow()))
+            auto_mode = bool(settings.get('auto_log'))
+            auto_consume = (kind == 'removal' and status == 'pending' and auto_mode)
+            matched_removal = None
+            event_status = status
+            if auto_consume:
+                event_status = 'consumed'
+            elif kind == 'addition' and status == 'pending' and auto_mode:
+                cand = c.execute('''SELECT * FROM events
+                    WHERE lane=? AND kind='removal' AND status IN ('pending','consumed')
+                      AND units=? AND product=? AND related IS NULL
+                    ORDER BY rowid DESC LIMIT 1''', (lane, units, row['product'])).fetchone()
+                if cand:
+                    orig = json.loads(cand['payload'])
+                    earlier = (orig['sequence'] < seq if orig['device_id'] == e['device_id']
+                               else timestamp(orig['captured_at']) < timestamp(e['captured_at']))
+                    elapsed_s = (timestamp(e['captured_at']) - timestamp(orig['captured_at'])).total_seconds()
+                    if orig['revision'] == revision and earlier and 0 <= elapsed_s <= AUTO_RETURN_WINDOW_S:
+                        matched_removal = cand
+                event_status = 'returned' if matched_removal else 'refill'
+            related_id = matched_removal['id'] if matched_removal else None
+            c.execute('INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                      (e['event_id'],e['device_id'],seq,fingerprint,encode(e),row['product'],lane,kind,event_status,units,utcnow(),related_id))
+            if matched_removal:
+                c.execute("UPDATE events SET status='returned',related=? WHERE id=?", (e['event_id'], matched_removal['id']))
+                if matched_removal['status'] == 'consumed':
+                    c.execute('DELETE FROM intake WHERE event_id=?', (matched_removal['id'],))
+                    c.execute('DELETE FROM intake_outbox WHERE event_id=?', (matched_removal['id'],))
             c.execute('UPDATE lanes SET weight=? WHERE id=?', (after,lane))
             c.execute('INSERT INTO devices VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET seq=excluded.seq,seen=excluded.seen',
                       (e['device_id'],seq,utcnow()))

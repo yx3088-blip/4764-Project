@@ -8,8 +8,8 @@
   "ca_file": "ca.der",
   "max_pending": 64,
   "lanes": [
-    {"id": 1, "data_pin": 18, "clock_pin": 17, "revision": 1, "baseline_g": 0, "unit_g": 250},
-    {"id": 2, "data_pin": 9, "clock_pin": 8, "revision": 1, "baseline_g": 0, "unit_g": 45},
+    {"id": 1, "data_pin": 17, "clock_pin": 18, "revision": 1, "baseline_g": 0, "unit_g": 382},
+    {"id": 2, "data_pin": 8, "clock_pin": 9, "revision": 1, "baseline_g": 0, "unit_g": 382},
     {"id": 3, "data_pin": 7, "clock_pin": 6, "revision": 1, "baseline_g": 0, "unit_g": 330}
   ]
 }
