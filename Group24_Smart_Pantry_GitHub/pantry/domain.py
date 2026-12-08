@@ -3,13 +3,14 @@ import json
 import math
 import re
 import sqlite3
+import statistics
 import time
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timezone, timedelta
 from pathlib import Path
 
-from .apple_health import get_apple_health_day, load_apple_health_cache
+from .apple_health import get_apple_health_day, load_apple_health_cache, save_apple_health_cache
 from .health_coach import default_health_context, normalize_health_context
 from .intake_insights import DAILY_LIMITS, build_intake_notification, limit_overages
 
@@ -530,6 +531,158 @@ class Store:
             c.execute("INSERT INTO meta(key,value) VALUES('health_context',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                       (encode(updated),))
         return updated
+
+    def get_ntfy_config(self):
+        with self.connection() as c:
+            row = c.execute("SELECT value FROM meta WHERE key='ntfy_config'").fetchone()
+        return json.loads(row[0]) if row else None
+
+    def save_ntfy_config(self, cfg):
+        with self.connection() as c:
+            c.execute(
+                "INSERT INTO meta(key,value) VALUES('ntfy_config',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (encode(cfg),),
+            )
+        return dict(cfg)
+
+    def sync_apple_health_push(self, body):
+        if not isinstance(body, dict):
+            raise Problem('Apple Health payload must be a JSON object')
+        now_ny = nytime(datetime.now(timezone.utc))
+        day = body.get('day') or now_ny.date().isoformat()
+        if not isinstance(day, str):
+            raise Problem('Date must be YYYY-MM-DD')
+        try:
+            datetime.strptime(day, '%Y-%m-%d')
+        except ValueError:
+            raise Problem('Date must be YYYY-MM-DD') from None
+
+        source_name = None
+        if body.get('source_name') is not None:
+            raw_src = body.get('source_name')
+            if not isinstance(raw_src, str) or not raw_src.strip() or len(raw_src.strip()) > 60:
+                raise Problem('source_name must be 1–60 characters')
+            source_name = raw_src.strip()
+
+        bounds = {
+            'resting_hr_bpm': (35, 160),
+            'hrv_ms': (10, 180),
+            'spo2_pct': (70, 100),
+            'wrist_temp_delta_c': (-3, 3),
+            'steps': (0, 100000),
+            'active_kcal': (0, 10000),
+            'basal_kcal': (0, 10000),
+            'weight_kg': (20, 300),
+            'sleep_hours': (0, 24),
+        }
+        metric_updates = {}
+        for key, (low, high) in bounds.items():
+            if body.get(key) is not None:
+                val = number(body[key], key, low, high)
+                metric_updates[key] = int(round(val)) if key == 'steps' else round(val, 2 if key in ('wrist_temp_delta_c', 'weight_kg', 'sleep_hours') else 1)
+
+        hr_updates = {}
+        if body.get('hourly_hr') is not None:
+            raw_hr_map = body['hourly_hr']
+            if not isinstance(raw_hr_map, dict):
+                raise Problem('hourly_hr must be an object mapping hour to bpm')
+            for raw_hh, raw_bpm in raw_hr_map.items():
+                try:
+                    hh_int = int(str(raw_hh).strip())
+                except ValueError:
+                    raise Problem('hourly_hr hour keys must be 00–23') from None
+                if not 0 <= hh_int <= 23:
+                    raise Problem('hourly_hr hour keys must be 00–23')
+                hr_updates[f'{hh_int:02d}'] = int(round(number(raw_bpm, 'heart_rate_bpm', 30, 230)))
+
+        if body.get('heart_rate_bpm') is not None:
+            bpm = int(round(number(body['heart_rate_bpm'], 'heart_rate_bpm', 30, 230)))
+            raw_hour = body.get('hour')
+            if raw_hour is None or raw_hour == '':
+                hh_int = now_ny.hour
+            else:
+                try:
+                    hh_int = int(str(raw_hour).strip())
+                except ValueError:
+                    raise Problem('hour must be 0–23') from None
+                if not 0 <= hh_int <= 23:
+                    raise Problem('hour must be 0–23')
+            hr_updates[f'{hh_int:02d}'] = bpm
+
+        if not metric_updates and not hr_updates:
+            raise Problem('Provide at least one health metric or heart_rate_bpm')
+
+        cache = load_apple_health_cache(self.apple_health_path)
+        if not cache or not isinstance(cache.get('days'), dict):
+            cache = {
+                'source_name': source_name or 'iPhone Shortcuts',
+                'imported_at': utcnow(),
+                'date_range': [day, day],
+                'days_count': 0,
+                'days': {},
+            }
+
+        days_map = cache['days']
+        existing = days_map.get(day)
+        if existing and isinstance(existing.get('today'), dict):
+            defaults = dict(existing['today'])
+        else:
+            sorted_days = sorted(days_map)
+            prior = [d for d in sorted_days if d < day]
+            ref_day = prior[-1] if prior else (sorted_days[-1] if sorted_days else None)
+            if ref_day and isinstance(days_map[ref_day].get('today'), dict):
+                defaults = dict(days_map[ref_day]['today'])
+            else:
+                defaults = {
+                    'resting_hr_bpm': 62.0,
+                    'hrv_ms': 50.0,
+                    'spo2_pct': 97.5,
+                    'wrist_temp_delta_c': 0.0,
+                    'steps': 0,
+                    'active_kcal': 0.0,
+                    'basal_kcal': 2200.0,
+                    'weight_kg': 68.5,
+                    'sleep_hours': 7.0,
+                }
+
+        today_metrics = dict(defaults)
+        today_metrics.update(metric_updates)
+
+        hourly_map = dict(existing.get('hourly_hr', {})) if existing else {}
+        hourly_map.update(hr_updates)
+
+        prior_keys = [d for d in sorted(days_map) if d < day][-7:]
+        if prior_keys:
+            baseline_7d = {}
+            for key in bounds:
+                vals = [float(days_map[pd]['today'].get(key, today_metrics[key])) for pd in prior_keys]
+                avg = statistics.mean(vals)
+                if key == 'steps':
+                    baseline_7d[key] = int(round(avg))
+                elif key == 'wrist_temp_delta_c':
+                    baseline_7d[key] = round(avg, 2)
+                else:
+                    baseline_7d[key] = round(avg, 1)
+        else:
+            baseline_7d = dict(today_metrics)
+
+        days_map[day] = {
+            'today': today_metrics,
+            'baseline_7d': baseline_7d,
+            'hourly_hr': dict(sorted(hourly_map.items())),
+        }
+
+        day_keys = sorted(days_map)
+        cache['date_range'] = [day_keys[0], day_keys[-1]]
+        cache['days_count'] = len(day_keys)
+        cache['imported_at'] = utcnow()
+        if source_name:
+            cache['source_name'] = source_name
+
+        save_apple_health_cache(self.apple_health_path, cache)
+        self._ah_stat = None
+        self._ah_data = None
+        return dict(ok=True, day=day, today=today_metrics, hourly_hr_count=len(hourly_map))
 
     def add_manual_intake(self, body):
         if not isinstance(body, dict):

@@ -219,6 +219,30 @@ class HX711DriverTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sensor.read_channel('B', settle_reads=0, checked=True)
 
+    def test_hx711_transient_saturation_retries_cleanly(self):
+        calls = {'n': 0}
+
+        def value_fn(ch, idx):
+            calls['n'] += 1
+            # First read returns a transient conversion-boundary ADC_MAX spike, then valid reading
+            return 8388607 if calls['n'] == 2 else 55000
+
+        bus = _FakeHX711Bus(value_fn)
+        hx_mod = self._load_hx711_with_bus(bus)
+        sensor = hx_mod.HX711(17, 18)
+
+        orig_read_raw = sensor.read_raw
+
+        def tracked_read_raw(timeout_ms=500, extra_pulses=1):
+            bus.pulses_in_read = 0
+            res = orig_read_raw(timeout_ms=timeout_ms, extra_pulses=extra_pulses)
+            bus.pulses_in_read = 0
+            return res
+
+        sensor.read_raw = tracked_read_raw
+
+        self.assertEqual(sensor.read_channel('A', settle_reads=0, checked=True, retries=3), 55000)
+
 
 class FakeDualSensor:
     """In-memory dual-channel sensor simulating independent loads on Channel A and Channel B."""

@@ -1,10 +1,11 @@
 import asyncio
 import json
+import os
 import time
 import network
 import ntptime
 from device_core import Outbox
-from sampling import Sampler, resolve_lane_cal
+from sampling import Sampler, reconcile_remote_config, resolve_lane_cal
 from hx711 import HX711
 from transport import Client
 
@@ -51,23 +52,86 @@ async def sample(sampler,queue):
         await asyncio.sleep(.004)
 
 
-async def upload(queue,wifi,config,client):
-    delay=1
-    while True:
-        if queue.pending and await connect(wifi,config):
-            event=queue.pending[0]
+def save_json(path, data):
+    tmp = path + '.tmp'
+    raw = json.dumps(data)
+    try:
+        with open(tmp, 'w') as f:
+            f.write(raw)
+            f.flush()
+            if hasattr(os, 'fsync') and hasattr(f, 'fileno'):
+                os.fsync(f.fileno())
+        try:
+            os.rename(tmp, path)
+        except OSError:
             try:
-                result=await client.request('/api/events',event)
-                if not result.get('ok') or result.get('event_id')!=event['event_id']:
-                    raise OSError('Acknowledgement mismatch')
-                queue.ack(event['event_id'])
-                delay=1
-                print('Synced',event['event_id'])
-                continue
-            except (OSError,ValueError,asyncio.TimeoutError) as error:
-                print('Upload retained:',error)
-                delay=min(delay*2,30)
-        await asyncio.sleep(delay)
+                os.remove(path)
+            except OSError:
+                pass
+            os.rename(tmp, path)
+    except OSError:
+        with open(path, 'w') as f:
+            f.write(raw)
+            f.flush()
+    if hasattr(os, 'sync'):
+        os.sync()
+
+
+async def upload_and_sync(queue, wifi, config, client, sampler, config_path='config.json', poll_interval_s=3):
+    delay = 1
+    last_sync_ms = time.ticks_ms()
+    while True:
+        if queue.pending:
+            if await connect(wifi, config):
+                event = queue.pending[0]
+                try:
+                    result = await client.request('/api/events', event)
+                    if not result.get('ok') or result.get('event_id') != event['event_id']:
+                        raise OSError('Acknowledgement mismatch')
+                    queue.ack(event['event_id'])
+                    delay = 1
+                    print('Synced', event['event_id'])
+                    continue
+                except (OSError, ValueError, asyncio.TimeoutError) as error:
+                    err_text = str(error)
+                    if err_text.startswith('HTTP 409:'):
+                        try:
+                            remote = await client.request('/api/device-config')
+                            res = reconcile_remote_config(
+                                remote,
+                                config,
+                                queue,
+                                sampler=sampler,
+                                conflict_lane=event['lane_id'],
+                                conflict_error=err_text,
+                            )
+                            if res['config_changed']:
+                                save_json(config_path, config)
+                            if res['changed']:
+                                print('OTA reconciled 409:', res['summary'])
+                                delay = 1
+                                last_sync_ms = time.ticks_ms()
+                                continue
+                        except (OSError, ValueError, asyncio.TimeoutError):
+                            pass
+                    print('Upload retained:', error)
+                    delay = min(delay * 2, 30)
+            await asyncio.sleep(delay)
+            continue
+
+        if time.ticks_diff(time.ticks_ms(), last_sync_ms) >= poll_interval_s * 1000:
+            if await connect(wifi, config):
+                last_sync_ms = time.ticks_ms()
+                try:
+                    remote = await client.request('/api/device-config')
+                    res = reconcile_remote_config(remote, config, queue, sampler=sampler)
+                    if res['config_changed']:
+                        save_json(config_path, config)
+                    if res['changed']:
+                        print('OTA config synced:', res['summary'])
+                except (OSError, ValueError, asyncio.TimeoutError):
+                    pass
+        await asyncio.sleep(0.5)
 
 
 async def run():
@@ -76,6 +140,25 @@ async def run():
     with open('calibration.json') as f:
         calibration=json.load(f)
     queue=Outbox('state.json',config['device_id'],config.get('max_pending',64))
+    wifi=network.WLAN(network.STA_IF)
+    wifi.active(True)
+    if await connect(wifi,config):
+        try:
+            ntptime.settime()
+        except OSError:
+            print('NTP unavailable; checking RTC')
+    now()
+    client=Client(config['base_url'],config['token'],config.get('allow_http',False),config.get('ca_file','ca.der'))
+    if wifi.isconnected():
+        try:
+            remote = await client.request('/api/device-config')
+            res = reconcile_remote_config(remote, config, queue)
+            if res['config_changed']:
+                save_json('config.json', config)
+            if res['changed']:
+                print('OTA boot sync:', res['summary'])
+        except (OSError, ValueError, asyncio.TimeoutError) as error:
+            print('OTA boot sync skipped (offline):', error)
     lanes=[]
     for lane in config['lanes']:
         cal = resolve_lane_cal(calibration, lane['id'])
@@ -93,18 +176,9 @@ async def run():
             lane['id'], mode, data_pin, clock_pin, lane['baseline_g']
         ))
         lanes.append((lane, HX711(data_pin, clock_pin), cal))
-    wifi=network.WLAN(network.STA_IF)
-    wifi.active(True)
-    if await connect(wifi,config):
-        try:
-            ntptime.settime()
-        except OSError:
-            print('NTP unavailable; checking RTC')
-    now()
-    client=Client(config['base_url'],config['token'],config.get('allow_http',False),config.get('ca_file','ca.der'))
     sampler=Sampler(lanes,queue,now,time.ticks_ms(),diff=time.ticks_diff)
     print('Starting rack; waiting for all configured sensors.')
-    await asyncio.gather(sample(sampler,queue),upload(queue,wifi,config,client))
+    await asyncio.gather(sample(sampler,queue),upload_and_sync(queue,wifi,config,client,sampler))
 
 
 try:

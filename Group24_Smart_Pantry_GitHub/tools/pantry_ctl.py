@@ -8,6 +8,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import webbrowser
 from pathlib import Path
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from firmware.device_core import digest
 from tools.configure_device import merge_lanes
 
 FIRMWARE_DIR = ROOT / 'firmware'
@@ -404,7 +406,41 @@ def cmd_logs(com_port=None):
     return _run_mpremote(port, 'repl')
 
 
-def cmd_reset_queue(com_port=None):
+def fetch_device_seq(server_url, token, device_id, fetcher=None):
+    url = server_url.rstrip('/') + '/api/export'
+    if fetcher is None:
+        req = Request(url, headers={'Authorization': 'Bearer ' + token})
+        with urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+    else:
+        data = fetcher(url, token)
+    for dev in data.get('devices', ()):
+        if dev.get('id') == device_id:
+            return int(dev.get('seq', 0))
+    return 0
+
+
+def build_resynced_outbox_payload(device_id, server_seq):
+    seq = int(server_seq)
+    if seq <= 0:
+        return None
+    state = {
+        'device_id': device_id,
+        'next_seq': seq + 1,
+        'pending': [],
+        'weights': {},
+    }
+    payload = json.dumps(state)
+    generation = 1
+    envelope = {
+        'generation': generation,
+        'payload': payload,
+        'checksum': digest('%d:%s' % (generation, payload)),
+    }
+    return json.dumps(envelope)
+
+
+def cmd_reset_queue(com_port=None, server_port=DEFAULT_PORT):
     port = pick_serial_port(com_port)
     if not port:
         return False
@@ -416,10 +452,41 @@ def cmd_reset_queue(com_port=None):
         "import os\n"
         "for f in ('state.json.0','state.json.1'):\n"
         " try: os.remove(f)\n"
-        " except OSError: pass\n"
-        "print('Board queue cleared.')"
+        " except OSError: pass"
     )
-    return _run_mpremote(port, 'exec', snippet)
+    if not _run_mpremote(port, 'exec', snippet):
+        return False
+
+    server_seq = 0
+    device_id = 'rack24'
+    if check_server_health(server_port):
+        try:
+            config = load_config()
+            token, _ = ensure_token(config)
+            device_id = str(config.get('device_id', 'rack24'))
+            server_seq = fetch_device_seq(
+                'http://127.0.0.1:%d' % server_port,
+                token,
+                device_id,
+            )
+        except (URLError, OSError, ValueError) as exc:
+            print('[WARN] Could not query server seq (%s); next_seq will start at 1.' % exc)
+            server_seq = 0
+
+    payload_text = build_resynced_outbox_payload(device_id, server_seq)
+    if payload_text:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_file = Path(tmp_dir) / 'state.json.1'
+            tmp_file.write_text(payload_text, encoding='utf-8')
+            if not _run_mpremote(port, 'fs', 'cp', str(tmp_file), ':state.json.1'):
+                return False
+        print(
+            'Board queue cleared and synced to server seq (next_seq=%d). Now press [4] to deploy updated config.'
+            % (server_seq + 1)
+        )
+    else:
+        print('Board queue cleared (next_seq=1).')
+    return True
 
 
 def cmd_test():
@@ -482,7 +549,7 @@ def menu(server_port=DEFAULT_PORT):
                 else:
                     cmd_backup()
             elif choice == '7':
-                cmd_reset_queue()
+                cmd_reset_queue(server_port=server_port)
             elif choice == '8':
                 cmd_edit_settings(server_port)
             elif choice == '9':
@@ -519,7 +586,7 @@ def main(argv=None):
         'logs': lambda: cmd_logs(args.com),
         'backup': lambda: cmd_backup(args.com),
         'restore': lambda: cmd_restore(args.com),
-        'reset-queue': lambda: cmd_reset_queue(args.com),
+        'reset-queue': lambda: cmd_reset_queue(args.com, args.port),
         'config': lambda: cmd_edit_settings(args.port),
         'test': cmd_test,
     }

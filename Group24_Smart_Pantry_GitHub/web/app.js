@@ -639,11 +639,27 @@ function render() {
   $('#notices').innerHTML = allNotices.map(n => `<p class="notice">${esc(n)}</p>`).join('');
 
   const push = state.notifications;
+  const ntfyCfg = state.ntfy_config || {};
+  const ntfyTarget = ntfyCfg.topic ? `${ntfyCfg.server}/${ntfyCfg.topic}` : 'ntfy';
   $('#ntfy-status').textContent = push.enabled
-    ? `Phone alerts connected (${push.pending} queued).${push.retrying ? ' Retrying delivery.' : ''}`
-    : 'Phone alerts are not configured on this local server.';
+    ? `Phone alerts connected (${ntfyTarget} · ${push.pending} queued).${push.retrying ? ' Retrying delivery.' : ''}`
+    : 'Phone alerts are not configured yet. Enter an ntfy topic below.';
   const testButton = $('#ntfy-test');
   testButton.disabled = !push.enabled || testButton.hasAttribute('aria-busy');
+  const clearButton = $('#ntfy-clear');
+  if (clearButton) clearButton.hidden = !push.enabled;
+  const ntfyForm = $('#ntfy-form');
+  if (ntfyForm && !ntfyForm.contains(document.activeElement)) {
+    if (ntfyForm.elements.server) ntfyForm.elements.server.value = ntfyCfg.server || 'https://ntfy.sh';
+    if (ntfyForm.elements.topic) ntfyForm.elements.topic.value = ntfyCfg.topic || '';
+    if (ntfyForm.elements.token) {
+      ntfyForm.elements.token.placeholder = ntfyCfg.has_token
+        ? 'Token saved (leave blank to keep)'
+        : 'Leave blank for public topic';
+    }
+  }
+  const webhookEl = $('#ah-webhook-url');
+  if (webhookEl) webhookEl.textContent = `${location.origin}/api/apple-health/sync`;
   $('#intake-push-status').textContent = state.label_extraction
     ? 'Smart label scanning and Gemini summaries are active.'
     : 'Manual label entry and local rule analysis are active.';
@@ -1596,6 +1612,51 @@ $('#wearable-form').onsubmit = async e => {
 };
 
 $('#analyze-btn').onclick = () => runCoachAnalysis(false);
+
+$('#ntfy-form').onsubmit = async e => {
+  e.preventDefault();
+  const form = e.target;
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const res = await api('/api/notifications/config', {
+      server: form.elements.server.value,
+      topic: form.elements.topic.value,
+      token: form.elements.token.value,
+    });
+    form.elements.token.value = '';
+    $('#ntfy-test-result').textContent = '';
+    await refresh(true);
+    notice(res.enabled
+      ? `Phone alerts connected to ${res.ntfy_config.server}/${res.ntfy_config.topic}.`
+      : 'Phone alerts disabled (no topic set).');
+  } catch (error) {
+    notice(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+};
+
+$('#ntfy-clear').onclick = async () => {
+  const form = $('#ntfy-form');
+  const button = $('#ntfy-clear');
+  button.disabled = true;
+  try {
+    await api('/api/notifications/config', {
+      server: form.elements.server.value,
+      topic: '',
+      clear_token: true,
+    });
+    form.elements.token.value = '';
+    $('#ntfy-test-result').textContent = '';
+    await refresh(true);
+    notice('Phone alerts disabled.');
+  } catch (error) {
+    notice(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+};
 
 $('#ntfy-test').onclick = async () => {
   const button = $('#ntfy-test'), result = $('#ntfy-test-result');

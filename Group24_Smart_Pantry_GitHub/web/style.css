@@ -1055,6 +1055,19 @@ input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 2px 0
 .tl-badge.pending, .tl-badge.review { background: var(--amber-soft); color: var(--amber); }
 
 .settings-help { margin-bottom: 16px; }
+.ntfy-form { margin: 10px 0 8px; }
+.ntfy-form .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.code-snippet {
+  margin: 8px 0 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  font-size: .74rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .setup-details { margin-top: 12px; }
 .setup-details summary { cursor: pointer; font-size: .82rem; font-weight: 650; color: var(--green); }
 .setup-details p { margin-top: 8px; }

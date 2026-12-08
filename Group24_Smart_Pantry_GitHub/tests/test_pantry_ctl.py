@@ -4,11 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from firmware.device_core import Outbox
 from tools.pantry_ctl import (
     DEPLOY_FILES,
     build_deploy_command,
+    build_resynced_outbox_payload,
     detect_lan_ip,
     ensure_token,
+    fetch_device_seq,
     parse_mpremote_ports,
     sync_device_config,
 )
@@ -135,3 +138,25 @@ class PantryCtlTests(unittest.TestCase):
         ip = detect_lan_ip()
         addr = ipaddress.ip_address(ip)
         self.assertEqual(addr.version, 4)
+
+    def test_resynced_outbox_payload_matches_server_sequence(self):
+        def fake_fetcher(url, token):
+            self.assertTrue(url.endswith('/api/export'))
+            self.assertEqual(token, 'tok')
+            return {'devices': [{'id': 'rack24', 'seq': 21}]}
+
+        self.assertEqual(fetch_device_seq('http://127.0.0.1:8765', 'tok', 'rack24', fetcher=fake_fetcher), 21)
+        self.assertEqual(fetch_device_seq('http://127.0.0.1:8765', 'tok', 'other', fetcher=fake_fetcher), 0)
+        self.assertIsNone(build_resynced_outbox_payload('rack24', 0))
+
+        payload = build_resynced_outbox_payload('rack24', 21)
+        self.assertIsNotNone(payload)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir) / 'state.json'
+            Path(str(base) + '.1').write_text(payload, encoding='utf-8')
+            box = Outbox(str(base), 'rack24')
+            self.assertEqual(box.pending, [])
+            self.assertEqual(box.state['next_seq'], 22)
+            event = box.enqueue(1, 2, 3306.99, 2949.5, '2026-12-08T04:00:00Z', 'scale')
+            self.assertEqual(event['sequence'], 22)
+            self.assertEqual(event['event_id'], 'rack24:22')

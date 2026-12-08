@@ -352,3 +352,36 @@ class PlaygroundFeatureTests(unittest.TestCase):
             status, body = self.request(path)
             self.assertEqual(status, 200)
             self.assertTrue(len(body) > 100)
+
+    def test_apple_health_webhook_sync_updates_cache_and_calendar(self):
+        status, empty_resp = self.request('/api/apple-health/sync', {})
+        self.assertEqual(status, 400)
+        self.assertIn('error', empty_resp)
+
+        status, res = self.request(
+            '/api/apple-health/sync',
+            dict(
+                day='2026-12-08',
+                resting_hr_bpm=61,
+                hrv_ms=52,
+                heart_rate_bpm=84,
+                hour='15',
+                steps=7200,
+            ),
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(res['ok'])
+        self.assertEqual(res['day'], '2026-12-08')
+        self.assertEqual(res['today']['resting_hr_bpm'], 61)
+        self.assertEqual(res['today']['steps'], 7200)
+
+        cal_status, cal = self.request('/api/calendar?start=2026-12-08&end=2026-12-08')
+        self.assertEqual(cal_status, 200)
+        day_data = cal['days']['2026-12-08']
+        self.assertEqual(day_data['apple_health']['resting_hr_bpm'], 61)
+        self.assertEqual(day_data['apple_health']['steps'], 7200)
+        self.assertEqual(day_data['hourly_hr']['15'], 84)
+
+        st_status, st = self.request('/api/state?day=2026-12-08')
+        self.assertEqual(st_status, 200)
+        self.assertEqual(st['health_context']['today']['resting_hr_bpm'], 61)

@@ -274,3 +274,66 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(sources['Sparkling tea']['totals']['unknown_caffeine_items'], 1)
         self.assertEqual(current['totals']['sugar_g'], 20)
         self.assertEqual(current['totals']['unknown_caffeine_items'], 1)
+
+    def test_web_ui_ntfy_config_enables_persists_and_disables_without_env(self):
+        server, client = self.pantry(enabled=False)
+        self.addCleanup(server.app.stop_notifications)
+        initial = self.request(client, '/api/state')
+        self.assertEqual(initial['notifications'], dict(enabled=False))
+        self.assertEqual(initial['ntfy_config']['topic'], '')
+
+        with self.assertRaisesRegex(OSError, 'HTTP 400'):
+            self.request(client, '/api/notifications/config', dict(server='https://ntfy.sh', topic='bad topic!'))
+
+        res = self.request(
+            client,
+            '/api/notifications/config',
+            dict(
+                server=f'http://127.0.0.1:{self.receiver.server_port}/ui-pantry-topic',
+                topic='',
+                token='ui-secret-token',
+            ),
+        )
+        self.assertTrue(res['ok'])
+        self.assertTrue(res['enabled'])
+        self.assertEqual(res['ntfy_config']['topic'], 'ui-pantry-topic')
+        self.assertTrue(res['ntfy_config']['has_token'])
+
+        state = self.request(client, '/api/state')
+        self.assertNotIn('ui-secret-token', json.dumps(state))
+        self.assertTrue(state['notifications']['enabled'])
+
+        self.assertTrue(self.request(client, '/api/notifications/test', {})['ok'])
+        _, auth, msg = self.receiver.messages.get(timeout=4)
+        self.assertEqual(auth, 'Bearer ui-secret-token')
+        self.assertEqual(msg['topic'], 'ui-pantry-topic')
+        self.assertEqual(msg['title'], 'Smart Pantry test')
+
+        self.take_item(client)
+        _, live_auth, live_msg = self.receiver.messages.get(timeout=4)
+        self.assertEqual(live_auth, 'Bearer ui-secret-token')
+        self.assertEqual(live_msg['topic'], 'ui-pantry-topic')
+        self.wait_for(lambda: self.request(client, '/api/state')['notifications']['pending'] == 0)
+
+        # Restart with empty env on same DB -> UI ntfy config reloads cleanly
+        server.app.stop_notifications()
+        restarted, new_client = self.pantry(enabled=False, start_worker=False)
+        restarted.app.start_notifications()
+        self.addCleanup(restarted.app.stop_notifications)
+        restarted_state = self.request(new_client, '/api/state')
+        self.assertTrue(restarted_state['notifications']['enabled'])
+        self.assertEqual(restarted_state['ntfy_config']['topic'], 'ui-pantry-topic')
+        self.assertTrue(self.request(new_client, '/api/notifications/test', {})['ok'])
+        _, _, restart_msg = self.receiver.messages.get(timeout=4)
+        self.assertEqual(restart_msg['topic'], 'ui-pantry-topic')
+
+        # Disabling from Web UI removes active publisher and clears token
+        cleared = self.request(
+            new_client,
+            '/api/notifications/config',
+            dict(server='https://ntfy.sh', topic='', clear_token=True),
+        )
+        self.assertTrue(cleared['ok'])
+        self.assertFalse(cleared['enabled'])
+        self.assertEqual(self.request(new_client, '/api/state')['notifications'], dict(enabled=False))
+        self.assertFalse(self.request(new_client, '/api/state')['ntfy_config']['has_token'])

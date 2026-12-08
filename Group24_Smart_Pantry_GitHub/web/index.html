@@ -452,7 +452,17 @@
               <h2>Phone alerts (ntfy)</h2>
               <p id="ntfy-status" class="small" role="status"></p>
               <p class="small"><span id="intake-push-status"></span></p>
-              <button id="ntfy-test" type="button" class="secondary" disabled>Send test alert</button>
+              <form id="ntfy-form" class="ntfy-form">
+                <label>ntfy server URL<input name="server" type="url" placeholder="https://ntfy.sh" autocomplete="off"></label>
+                <label>Topic<input name="topic" maxlength="64" placeholder="e.g. smart-pantry-group24" autocomplete="off"></label>
+                <label>Access token (optional)<input name="token" type="password" placeholder="Leave blank for public topic" autocomplete="new-password"></label>
+                <p class="small">Subscribe to the same topic in the ntfy phone app (you can also paste a full URL like <code>https://ntfy.sh/my-topic</code>).</p>
+                <div class="actions">
+                  <button type="submit">Save ntfy</button>
+                  <button id="ntfy-test" type="button" class="secondary" disabled>Send test alert</button>
+                  <button id="ntfy-clear" type="button" class="ghost" hidden>Disable</button>
+                </div>
+              </form>
               <p id="ntfy-test-result" class="small" role="status"></p>
             </section>
             <section class="card device-panel">
@@ -461,8 +471,13 @@
               <div id="apple-health-status" class="small"></div>
               <div id="devices"></div>
               <details class="setup-details">
+                <summary>iPhone Shortcuts live sync (webhook)</summary>
+                <p class="small">In Apple Shortcuts → <strong>Get Contents of URL</strong>, send a <code>POST</code> JSON request to <code id="ah-webhook-url">/api/apple-health/sync</code> (include <code>Authorization: Bearer &lt;token&gt;</code> when LAN token is set):</p>
+                <pre class="code-snippet">{"resting_hr_bpm": 62, "hrv_ms": 50, "heart_rate_bpm": 78, "steps": 6500, "sleep_hours": 7.2}</pre>
+              </details>
+              <details class="setup-details">
                 <summary>Developer setup notes</summary>
-                <p class="small">Optional server environment variables: <code>GEMINI_API_KEY</code> for label OCR &amp; LLM insights, <code>NTFY_TOPIC</code> for phone alerts, and <code>tools/import_apple_health.py</code> to refresh Apple Watch data.</p>
+                <p class="small">Optional server environment variables: <code>GEMINI_API_KEY</code> for label OCR &amp; LLM insights, <code>NTFY_TOPIC</code> as startup fallback for phone alerts, and <code>tools/import_apple_health.py</code> to bulk-import <code>export.zip</code>.</p>
               </details>
             </section>
           </div>

@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlsplit, unquote
 from .domain import Store, Problem, encode
 from .health_coach import HealthCoach
 from .intake_insights import IntakeAdvisor
-from .notifications import NotificationWorker, Ntfy
+from .notifications import NotificationWorker, Ntfy, parse_ntfy_target
 from .simulator import Simulator
 from .vision import LabelReader
 from .usb_live import UsbLive
@@ -20,17 +20,111 @@ MAX_BODY = 1450000
 
 class App:
     def __init__(self, db, demo, token, usb_port=None):
-        self.ntfy = Ntfy.from_env()
-        self.store = Store(db,demo,notification_target=self.ntfy.target if self.ntfy else None)
+        self.store = Store(db, demo)
         self.vision = LabelReader(os.getenv('GEMINI_API_KEY',''),os.getenv('GEMINI_MODEL','gemini-3.5-flash-lite'))
         self.coach = HealthCoach(self.vision.key, self.vision.model)
-        self.notifications = (NotificationWorker(self.store,self.ntfy,IntakeAdvisor(self.vision.key,self.vision.model))
-                              if self.ntfy else None)
+        saved_ntfy = self.store.get_ntfy_config()
+        if saved_ntfy is not None:
+            topic = str(saved_ntfy.get('topic') or '').strip()
+            if topic:
+                try:
+                    self.ntfy = Ntfy(
+                        saved_ntfy.get('server') or 'https://ntfy.sh',
+                        topic,
+                        str(saved_ntfy.get('token') or ''),
+                    )
+                except Problem:
+                    self.ntfy = None
+            else:
+                self.ntfy = None
+            self._ntfy_source = 'ui'
+        else:
+            self.ntfy = Ntfy.from_env()
+            self._ntfy_source = 'env' if self.ntfy else 'none'
+        self.store.notification_target = self.ntfy.target if self.ntfy else None
+        self.notifications = (
+            NotificationWorker(self.store, self.ntfy, IntakeAdvisor(self.vision.key, self.vision.model))
+            if self.ntfy else None
+        )
+        self._notifications_running = False
         self.store.seed_demo()
         self.sim = Simulator(self.store) if demo else None
         self.token = token
         self.lock = threading.RLock()
         self.usb_live = UsbLive(usb_port)
+
+    def start_notifications(self):
+        if self.notifications and not self._notifications_running and not self.notifications.thread.is_alive():
+            self.notifications.start()
+            self._notifications_running = True
+
+    def stop_notifications(self):
+        worker = self.notifications
+        if worker and (self._notifications_running or worker.thread.is_alive()):
+            worker.stop()
+        self._notifications_running = False
+
+    def ntfy_config_public(self):
+        if self.ntfy:
+            return dict(
+                server=self.ntfy.url.rstrip('/'),
+                topic=self.ntfy.topic,
+                has_token=bool(self.ntfy.token),
+                source=self._ntfy_source,
+            )
+        saved = self.store.get_ntfy_config()
+        return dict(
+            server=(saved.get('server') if saved else 'https://ntfy.sh') or 'https://ntfy.sh',
+            topic='',
+            has_token=bool(saved and saved.get('token')),
+            source=self._ntfy_source,
+        )
+
+    def configure_ntfy(self, body):
+        if not isinstance(body, dict):
+            raise Problem('ntfy configuration must be a JSON object')
+        clean_server, clean_topic = parse_ntfy_target(body.get('server', ''), body.get('topic', ''))
+        with self.lock:
+            saved = self.store.get_ntfy_config()
+            fallback_token = (
+                str(saved.get('token') or '')
+                if saved is not None
+                else (self.ntfy.token if self.ntfy else '')
+            )
+        if body.get('clear_token'):
+            new_token = ''
+        else:
+            raw_tok = body.get('token')
+            tok_str = str(raw_tok).strip() if raw_tok is not None else ''
+            new_token = tok_str if tok_str else fallback_token
+
+        new_ntfy = None
+        if clean_topic:
+            try:
+                new_ntfy = Ntfy(clean_server, clean_topic, new_token)
+            except Problem as error:
+                raise Problem(str(error), 400) from None
+            clean_server = new_ntfy.url.rstrip('/')
+
+        with self.lock:
+            old_worker = self.notifications
+            self.store.save_ntfy_config(dict(server=clean_server, topic=clean_topic, token=new_token))
+            self.ntfy = new_ntfy
+            self.store.notification_target = new_ntfy.target if new_ntfy else None
+            self._ntfy_source = 'ui'
+            new_worker = (
+                NotificationWorker(self.store, new_ntfy, IntakeAdvisor(self.vision.key, self.vision.model))
+                if new_ntfy else None
+            )
+            self.notifications = new_worker
+            self._notifications_running = False
+
+        if old_worker and old_worker.thread.is_alive():
+            old_worker.stop()
+        if new_worker:
+            new_worker.start()
+            self._notifications_running = True
+        return dict(ok=True, enabled=bool(new_ntfy), ntfy_config=self.ntfy_config_public())
 
     def state(self, day=None):
         state = self.store.snapshot(day)
@@ -42,6 +136,7 @@ class App:
         state['rules'] = self.store.evaluate_rules(state['day'])
         state['ai_coach'] = dict(gemini_enabled=bool(self.vision.key), model=self.vision.model)
         state['notifications'] = self.store.notification_status() if self.ntfy else dict(enabled=False)
+        state['ntfy_config'] = self.ntfy_config_public()
         return state
 
     def post(self, path, body):
@@ -49,9 +144,11 @@ class App:
             return self.usb_live.set_zero()
         if path == '/api/labels/extract':
             return self.vision.extract(body)
+        if path == '/api/notifications/config':
+            return self.configure_ntfy(body)
         if path == '/api/notifications/test':
             if not self.ntfy:
-                raise Problem('Set NTFY_TOPIC on the server to enable phone reminders.',503)
+                raise Problem('Configure an ntfy topic in Settings (or NTFY_TOPIC) to enable phone reminders.',503)
             self.ntfy.publish('Smart Pantry test', 'Phone reminders are connected to Smart Pantry.')
             return dict(ok=True)
         if path == '/api/insights/analyze':
@@ -69,6 +166,8 @@ class App:
         with self.lock:
             if path == '/api/health-context':
                 return self.store.set_health_context(body)
+            if path == '/api/apple-health/sync':
+                return self.store.sync_apple_health_push(body)
             if path == '/api/manual-intake':
                 return self.store.add_manual_intake(body)
             if path.startswith('/api/manual-intake/') and path.endswith('/delete'):
@@ -161,9 +260,15 @@ class Handler(BaseHTTPRequestHandler):
                     with self.server.app.lock:
                         return self.reply(200, self.server.app.store.calendar_range(start, end))
                 if path == '/api/device-config':
-                    state = self.server.app.store.snapshot()
-                    return self.reply(200,dict(lanes=[dict(id=l['id'],revision=l['revision'],baseline_g=l['weight_g'],
-                        unit_g=l['product']['unit_g']) for l in state['lanes'] if l['product']]))
+                    with self.server.app.lock:
+                        state = self.server.app.store.snapshot()
+                        with self.server.app.store.connection() as c:
+                            devices = {r['id']: r['seq'] for r in c.execute('SELECT id, seq FROM devices')}
+                    return self.reply(200, dict(
+                        lanes=[dict(id=l['id'], revision=l['revision'], baseline_g=l['weight_g'],
+                                    unit_g=l['product']['unit_g']) for l in state['lanes'] if l['product']],
+                        devices=devices,
+                    ))
                 if path == '/api/export':
                     with self.server.app.store.connection() as c:
                         export = {table:[dict(r) for r in c.execute('SELECT * FROM '+table)] for table in ('lanes','events','intake','devices','meta')}
@@ -265,24 +370,20 @@ def main():
     def stop_on_signal(signum, frame):
         raise KeyboardInterrupt
     previous_signals = {}
-    notifications_started = False
     try:
         for signum in (signal.SIGTERM, getattr(signal, 'SIGHUP', signal.SIGTERM)):
             if signum not in previous_signals:
                 previous_signals[signum] = signal.getsignal(signum)
                 signal.signal(signum, stop_on_signal)
         server.app.usb_live.start()
-        if server.app.notifications:
-            server.app.notifications.start()
-            notifications_started = True
+        server.app.start_notifications()
         if args.usb_port:
             print('USB live: '+args.usb_port+' | A0/GPIO18 DATA, A1/GPIO17 SCK | uncalibrated counts',flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        if notifications_started:
-            server.app.notifications.stop()
+        server.app.stop_notifications()
         server.app.usb_live.stop()
         server.server_close()
         for signum, handler in previous_signals.items():

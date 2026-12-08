@@ -183,3 +183,65 @@ class Outbox:
         state = json.loads(json.dumps(self.state))
         state['pending'].pop(0)
         self.save(state)
+
+    def reconcile(self, active_revisions, server_seq=None, drop_lanes=None):
+        drop_set = set(drop_lanes or ())
+        old_pending = self.state['pending']
+        raw_base = (
+            int(server_seq) + 1
+            if server_seq is not None
+            else (old_pending[0]['sequence'] if old_pending else self.state['next_seq'])
+        )
+        base_seq = raw_base if raw_base >= 1 else 1
+
+        kept = []
+        dropped_lanes = set()
+        for event in old_pending:
+            lid = event['lane_id']
+            if lid in drop_set or (
+                active_revisions.get(lid) is not None and event['revision'] != active_revisions[lid]
+            ):
+                dropped_lanes.add(lid)
+                continue
+            kept.append(dict(event))
+
+        new_weights = dict(self.state['weights'])
+        stale_lids = set(drop_set) | dropped_lanes
+        for key in list(new_weights.keys()):
+            parts = key.split(':')
+            if len(parts) != 2 or not parts[0].isdigit():
+                continue
+            klid = int(parts[0])
+            if klid in stale_lids:
+                del new_weights[key]
+            elif klid in active_revisions and key != str(klid) + ':' + str(active_revisions[klid]):
+                del new_weights[key]
+
+        renumbered = False
+        for idx, event in enumerate(kept):
+            seq = base_seq + idx
+            eid = self.device_id + ':' + str(seq)
+            if event['sequence'] != seq or event['event_id'] != eid:
+                renumbered = True
+            event['sequence'] = seq
+            event['event_id'] = eid
+
+        new_next_seq = base_seq + len(kept)
+        if (
+            len(kept) == len(old_pending)
+            and not renumbered
+            and new_next_seq == self.state['next_seq']
+            and new_weights == self.state['weights']
+        ):
+            return dict(changed=False, dropped=0, next_seq=self.state['next_seq'])
+
+        new_state = dict(
+            device_id=self.device_id,
+            next_seq=new_next_seq,
+            pending=kept,
+            weights=new_weights,
+        )
+        if not valid_state(new_state, self.device_id):
+            raise ValueError('Reconciled queue state is invalid')
+        self.save(new_state)
+        return dict(changed=True, dropped=len(old_pending) - len(kept), next_seq=new_next_seq)

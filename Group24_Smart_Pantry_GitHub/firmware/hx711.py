@@ -86,7 +86,7 @@ class HX711:
         while not self.ready():
             if ticks_diff(ticks_ms(), start) >= timeout_ms:
                 raise OSError('HX711 timeout; inspect power and wiring')
-            sleep_ms(1)
+            sleep_us(200)
         return self._read_bits(extra_pulses=extra_pulses)
 
     def select_channel(self, channel='A', settle_reads=4, timeout_ms=1200):
@@ -100,13 +100,17 @@ class HX711:
             self.read_raw(timeout_ms=timeout_ms, extra_pulses=pulses)
         self._channel = ch
 
-    def read_channel(self, channel='A', timeout_ms=1200, settle_reads=4, checked=True):
+    def read_channel(self, channel='A', timeout_ms=1200, settle_reads=4, checked=True, retries=3):
         ch = _normalize_channel(channel)
-        self.select_channel(ch, settle_reads=settle_reads, timeout_ms=timeout_ms)
-        raw = self.read_raw(timeout_ms=timeout_ms, extra_pulses=CHANNEL_PULSES[ch])
-        if checked and raw in (ADC_MIN, ADC_MAX):
-            raise ValueError('HX711 ADC saturated (%d) on channel %s' % (raw, ch))
-        return raw
+        raw = 0
+        for attempt in range(retries + 1):
+            self.select_channel(ch, settle_reads=settle_reads, timeout_ms=timeout_ms)
+            raw = self.read_raw(timeout_ms=timeout_ms, extra_pulses=CHANNEL_PULSES[ch])
+            if not checked or raw not in (ADC_MIN, ADC_MAX):
+                return raw
+            if attempt < retries:
+                self._channel = None
+        raise ValueError('HX711 ADC saturated (%d) on channel %s' % (raw, ch))
 
     def read_stats(self, channel='A', samples=15, trim=2, settle_reads=4, timeout_ms=1200, checked=True):
         if samples < 1:

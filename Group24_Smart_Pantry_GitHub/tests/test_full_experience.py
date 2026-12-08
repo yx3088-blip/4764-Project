@@ -1,11 +1,15 @@
+import asyncio
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from firmware.device_core import Detector, Outbox
-from firmware.sampling import Sampler, resolve_lane_cal
+from firmware.sampling import Sampler, reconcile_remote_config, resolve_lane_cal
+from firmware.transport import Client
 from pantry.domain import Store
+from pantry.server import make_server
 
 
 class _MockDualHardwareSensor:
@@ -412,3 +416,207 @@ class FullExperienceTests(unittest.TestCase):
                 sampler.step(now_ms)
                 now_ms += 200
             self.assertIn('HX711 has not produced a sample', sampler.paused_reason)
+
+    def test_ota_config_sync_hot_reloads_sampler_and_is_idempotent(self):
+        cal = {
+            'mode': 'dual_ab',
+            'channels': {
+                'A': {'zero': 0.0, 'counts_per_g': 400.0},
+                'B': {'zero': 0.0, 'counts_per_g': 100.0},
+            },
+            'settle_reads': 0,
+            'samples_per_channel': 1,
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            server = make_server('127.0.0.1', 0, Path(folder) / 'hardware.db', demo=False, token='')
+            port = server.server_port
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                store = server.app.store
+                store.configure_lane(
+                    1,
+                    dict(product=dict(name='Soda', unit_g=380, basis='per_item'), count=4),
+                )
+                config = {
+                    'device_id': 'rack24',
+                    'lanes': [dict(id=1, revision=1, baseline_g=1520.0, unit_g=380.0, settle_ms=0)],
+                }
+                sensor = _MockDualHardwareSensor(0.0, 0.0, 400.0, 100.0, settle_reads=0)
+                sensor.load_g = {'A': 760.0, 'B': 760.0}
+                queue = Outbox(str(Path(folder) / 'state'), 'rack24')
+                sampler = Sampler([(config['lanes'][0], sensor, cal)], queue, lambda: '2026-12-08T04:00:00Z', 0)
+
+                # User updates product on Web UI -> revision becomes 2, unit_g=368, baseline=3312g (9 cans)
+                store.configure_lane(
+                    1,
+                    dict(product=dict(name='Soda', unit_g=368, basis='per_item'), count=9),
+                )
+                sensor.load_g = {'A': 1656.0, 'B': 1656.0}
+
+                client = Client('http://127.0.0.1:%d' % port, '', allow_http=True)
+                remote = asyncio.run(client.request('/api/device-config'))
+                self.assertIn('devices', remote)
+                self.assertEqual(remote['lanes'][0]['revision'], 2)
+
+                res1 = reconcile_remote_config(remote, config, queue, sampler=sampler)
+                self.assertTrue(res1['changed'])
+                self.assertTrue(res1['config_changed'])
+                self.assertEqual(res1['updated_lanes'], [1])
+                self.assertEqual(config['lanes'][0]['revision'], 2)
+                self.assertEqual(sampler.channels[0]['detector'].baseline, 3312.0)
+                self.assertAlmostEqual(sampler.channels[0]['detector'].threshold, 36.8, delta=0.01)
+
+                # Second OTA poll with same remote is a no-op (no flash write)
+                gen_before = queue.generation
+                res2 = reconcile_remote_config(remote, config, queue, sampler=sampler)
+                self.assertFalse(res2['changed'])
+                self.assertFalse(res2['config_changed'])
+                self.assertEqual(queue.generation, gen_before)
+
+                # Grabbing 1 can (368 g) now emits a rev-2 event accepted by the server
+                sensor.load_g = {'A': 1472.0, 'B': 1472.0}
+                now_ms = 0
+                events = []
+                for _ in range(10):
+                    events.extend(sampler.step(now_ms))
+                    now_ms += 50
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0]['revision'], 2)
+                ack = asyncio.run(client.request('/api/events', events[0]))
+                self.assertTrue(ack['ok'])
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+    def test_ota_409_auto_reconciles_stale_lane_and_preserves_other_lane(self):
+        cal = {
+            'mode': 'dual_ab',
+            'channels': {
+                'A': {'zero': 0.0, 'counts_per_g': 400.0},
+                'B': {'zero': 0.0, 'counts_per_g': 100.0},
+            },
+            'settle_reads': 0,
+            'samples_per_channel': 1,
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(Path(folder) / 'hardware.db', demo=False)
+            store.configure_lane(1, dict(product=dict(name='Soda', unit_g=380, basis='per_item'), count=9))
+            store.configure_lane(2, dict(product=dict(name='Water', unit_g=500, basis='per_item'), count=2))
+
+            # Advance server device sequence to 23 via a baseline event on lane 2
+            # Use sequence 1..23? Easier: simulate prior 23 events or direct store seq check:
+            # Configure lane 2 at 1000g -> let's ingest seq 1..23 cleanly in loop.
+            for seq in range(1, 24):
+                before = 1000.0 if seq % 2 == 1 else 500.0
+                after = 500.0 if seq % 2 == 1 else 1000.0
+                ev = dict(
+                    event_id='rack24:%d' % seq,
+                    device_id='rack24',
+                    sequence=seq,
+                    lane_id=2,
+                    revision=1,
+                    before_g=before,
+                    after_g=after,
+                    captured_at='2026-12-08T01:%02d:00Z' % seq,
+                    source='sensor',
+                )
+                store.ingest(ev)
+                store.resolve(ev['event_id'], {'action': 'dismiss'})
+            # Now server has devices['rack24'] == 23, lane 2 baseline == 500.0g
+
+            state_path = str(Path(folder) / 'state')
+            queue = Outbox(state_path, 'rack24')
+            queue.reconcile({1: 1, 2: 1}, server_seq=23)
+
+            config = {
+                'device_id': 'rack24',
+                'lanes': [
+                    dict(id=1, revision=1, baseline_g=3420.0, unit_g=380.0, settle_ms=0),
+                    dict(id=2, revision=1, baseline_g=500.0, unit_g=500.0, settle_ms=0),
+                ],
+            }
+            s1 = _MockDualHardwareSensor(0.0, 0.0, 400.0, 100.0, settle_reads=0)
+            s1.load_g = {'A': 1710.0, 'B': 1710.0}
+            s2 = _MockDualHardwareSensor(0.0, 0.0, 400.0, 100.0, settle_reads=0)
+            s2.load_g = {'A': 500.0, 'B': 500.0}
+            sampler = Sampler([(config['lanes'][0], s1, cal), (config['lanes'][1], s2, cal)], queue, lambda: '2026-12-08T04:10:00Z', 0)
+
+            # Enqueue stale lane 1 rev-1 event (seq=24) followed by valid lane 2 rev-1 event (seq=25)
+            stale = queue.enqueue(1, 1, 3420.0, 3040.0, '2026-12-08T04:05:00Z', 'sensor')
+            valid = queue.enqueue(2, 1, 500.0, 1000.0, '2026-12-08T04:06:00Z', 'sensor')
+            self.assertEqual(stale['sequence'], 24)
+            self.assertEqual(valid['sequence'], 25)
+
+            # Meanwhile user reconfigured lane 1 in Web UI (rev -> 2, unit_g=368, count=9 -> baseline=3312g)
+            store.configure_lane(1, dict(product=dict(name='Soda', unit_g=368, basis='per_item'), count=9))
+            remote = dict(
+                lanes=[
+                    dict(id=1, revision=2, baseline_g=3312.0, unit_g=368.0),
+                    dict(id=2, revision=1, baseline_g=500.0, unit_g=500.0),
+                ],
+                devices={'rack24': 23},
+            )
+
+            res = reconcile_remote_config(
+                remote,
+                config,
+                queue,
+                sampler=sampler,
+                conflict_lane=1,
+                conflict_error='HTTP 409: Lane configuration changed; preserve queue and reconcile configuration',
+            )
+            self.assertTrue(res['changed'])
+            self.assertEqual(res['dropped'], 1)
+            self.assertEqual(res['next_seq'], 25)
+            self.assertEqual(len(queue.pending), 1)
+            self.assertEqual(queue.pending[0]['lane_id'], 2)
+            self.assertEqual(queue.pending[0]['sequence'], 24)
+            self.assertEqual(queue.pending[0]['event_id'], 'rack24:24')
+
+            # Reload from disk to verify valid_state passes and survives reboot
+            reloaded = Outbox(state_path, 'rack24')
+            self.assertEqual(reloaded.pending[0]['event_id'], 'rack24:24')
+            self.assertEqual(reloaded.state['next_seq'], 25)
+
+            # Lane 2's renumbered event is accepted by the server, then a new Lane 1 rev-2 grab emits rack24:25
+            self.assertTrue(store.ingest(queue.pending[0])['ok'])
+            queue.ack('rack24:24')
+            self.assertEqual(sampler.channels[0]['detector'].baseline, 3312.0)
+
+            s1.load_g = {'A': 1472.0, 'B': 1472.0}
+            now_ms = 0
+            new_events = []
+            for _ in range(10):
+                new_events.extend(sampler.step(now_ms))
+                now_ms += 50
+            l1_events = [e for e in new_events if e['lane_id'] == 1]
+            self.assertEqual(len(l1_events), 1)
+            self.assertEqual(l1_events[0]['event_id'], 'rack24:25')
+            self.assertEqual(l1_events[0]['revision'], 2)
+            self.assertTrue(store.ingest(l1_events[0])['ok'])
+
+    def test_ota_reconciles_sequence_gap_and_works_without_devices_field(self):
+        with tempfile.TemporaryDirectory() as folder:
+            queue = Outbox(str(Path(folder) / 'state'), 'rack24')
+            queue.enqueue(1, 1, 1000.0, 750.0, '2026-12-08T04:00:00Z', 'sensor')
+            queue.ack('rack24:1')
+            self.assertEqual(queue.state['next_seq'], 2)
+
+            # Server is actually at seq 21 (e.g. outbox fell behind) -> reconcile fixes next_seq to 22
+            res = queue.reconcile({1: 1}, server_seq=21)
+            self.assertTrue(res['changed'])
+            self.assertEqual(res['next_seq'], 22)
+            self.assertEqual(queue.enqueue(1, 1, 750.0, 500.0, '2026-12-08T04:01:00Z', 'sensor')['sequence'], 22)
+
+            # Backward compatibility when server omits `devices` map
+            config = {'device_id': 'rack24', 'lanes': [dict(id=1, revision=1, baseline_g=500.0, unit_g=250.0)]}
+            res_no_dev = reconcile_remote_config(
+                {'lanes': [dict(id=1, revision=2, baseline_g=500.0, unit_g=250.0)]},
+                config,
+                queue,
+            )
+            self.assertTrue(res_no_dev['changed'])
+            self.assertEqual(config['lanes'][0]['revision'], 2)
+            self.assertEqual(res_no_dev['next_seq'], 22)

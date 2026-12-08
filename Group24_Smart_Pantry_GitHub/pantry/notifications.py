@@ -17,6 +17,25 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def parse_ntfy_target(server, topic=''):
+    s = (server or '').strip()
+    t = (topic or '').strip()
+    if not s:
+        s = 'https://ntfy.sh'
+    elif '://' not in s:
+        s = 'https://' + s
+    try:
+        parts = urlsplit(s)
+        path_seg = parts.path.strip('/')
+        if parts.scheme in ('http', 'https') and parts.netloc and path_seg and '/' not in path_seg:
+            if re.fullmatch(r'[A-Za-z0-9_-]{1,64}', path_seg):
+                if not t or t == path_seg:
+                    return f'{parts.scheme}://{parts.netloc}', path_seg
+    except ValueError:
+        pass
+    return s.rstrip('/'), t
+
+
 class Ntfy:
     def __init__(self, server, topic, token=''):
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', topic):

@@ -1,6 +1,6 @@
 """Dual-channel (A+B) HX711 calibration, assembly tare, and weighing utility.
 
-Pre-configured for QT Py ESP32-S3 with HX711 RATE switch on L (10 SPS):
+Pre-configured for QT Py ESP32-S3 with HX711 RATE switch on H (80 SPS):
   - Bin 1 (HX711 #1): SCK = A0 (GPIO 18), DATA = A1 (GPIO 17)
   - Bin 2 (HX711 #2): SCK = A2 (GPIO 9),  DATA = A3 (GPIO 8)
   - Load cell 1 -> HX711 Channel A (Gain 128)
@@ -85,7 +85,7 @@ class Calibrator:
         return {
             'format': 'dual_ab_v1',
             'board': 'qtpy_esp32s3',
-            'rate': 'L',
+            'rate': 'H',
             'bins': {},
         }
 
@@ -130,6 +130,7 @@ class Calibrator:
         return True
 
     def save(self):
+        self.data['rate'] = 'H'
         with open(self.cal_file, 'w') as f:
             json.dump(self.data, f)
 
@@ -177,10 +178,10 @@ class Calibrator:
         self._validate_bin_id(bin_id)
         cfg = self.bins[bin_id]
         print(
-            '\n--- %s Diagnostics (SCK=%s/GPIO%d, DATA=%s/GPIO%d, RATE=L) ---'
+            '\n--- %s Diagnostics (SCK=%s/GPIO%d, DATA=%s/GPIO%d, RATE=H) ---'
             % (cfg['name'], cfg['sck_label'], cfg['clock_pin'], cfg['data_label'], cfg['data_pin'])
         )
-        print('Check wiring: VIN->3V, VIO->3V, GND->GND, RATE=L')
+        print('Check wiring: VIN->3V, VIO->3V, GND->GND, RATE=H')
 
         sensor = self.get_sensor(bin_id)
         try:
@@ -266,7 +267,7 @@ class Calibrator:
             print('Calibration cancelled.')
             return None
 
-        print('Measuring empty Module %s (%d samples, RATE=L)...' % (ch, samples))
+        print('Measuring empty Module %s (%d samples, RATE=H)...' % (ch, samples))
         empty_stats = sensor.read_stats(
             channel=ch,
             samples=samples,
@@ -285,7 +286,7 @@ class Calibrator:
             print('Calibration cancelled.')
             return None
 
-        print('Measuring loaded Module %s (%d samples, RATE=L)...' % (ch, samples))
+        print('Measuring loaded Module %s (%d samples, RATE=H)...' % (ch, samples))
         loaded_stats = sensor.read_stats(
             channel=ch,
             samples=samples,
@@ -366,7 +367,7 @@ class Calibrator:
             return None
 
         sensor = self.get_sensor(bin_id)
-        print('Taring %s Channel A & B (%d samples each, RATE=L)...' % (cfg['name'], samples))
+        print('Taring %s Channel A & B (%d samples each, RATE=H)...' % (cfg['name'], samples))
         stats_a = sensor.read_stats(
             channel='A',
             samples=samples,
@@ -574,7 +575,7 @@ class Calibrator:
 
             print('\n======================================================')
             print(' Smart Pantry Dual A+B Calibrator | Active: %s' % cfg['name'])
-            print(' Pins: SCK=%s(GPIO%d), DATA=%s(GPIO%d) | RATE=L' % (
+            print(' Pins: SCK=%s(GPIO%d), DATA=%s(GPIO%d) | RATE=H' % (
                 cfg['sck_label'], cfg['clock_pin'], cfg['data_label'], cfg['data_pin']
             ))
             print(' State: A[%s] | B[%s] | %s' % (status_a, status_b, tare_txt))

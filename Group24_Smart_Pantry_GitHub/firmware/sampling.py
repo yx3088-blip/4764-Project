@@ -190,7 +190,40 @@ class Sampler:
                 oor_since=None,
                 last_g=None,
                 state='active',
+                applied_revision=int(lane['revision']),
+                applied_unit_g=float(lane['unit_g']),
             ))
+
+    def apply_remote_lanes(self, remote_lanes, force_baseline_lanes=None):
+        by_id = {}
+        for item in remote_lanes:
+            by_id[int(item['id'])] = item
+        forced = set(force_baseline_lanes or ())
+        updated = []
+        for channel in self.channels:
+            lane = channel['lane']
+            lid = int(lane['id'])
+            remote = by_id.get(lid)
+            if remote is None:
+                continue
+            new_rev = int(remote['revision'])
+            new_unit = float(remote['unit_g'])
+            new_base = float(remote['baseline_g'])
+            rev_changed = (new_rev != channel['applied_revision'])
+            unit_changed = (abs(new_unit - channel['applied_unit_g']) > 0.01)
+            force_base = (lid in forced)
+            if not (rev_changed or unit_changed or force_base):
+                continue
+            lane['revision'] = new_rev
+            lane['unit_g'] = new_unit
+            lane['baseline_g'] = new_base
+            channel['applied_revision'] = new_rev
+            channel['applied_unit_g'] = new_unit
+            channel['detector'].threshold = max(8, new_unit * 0.1)
+            if rev_changed or force_base:
+                channel['detector'].accept(self.queue.weight(lid, new_rev, new_base))
+            updated.append(lid)
+        return updated
 
     @property
     def ready(self):
@@ -295,3 +328,80 @@ class Sampler:
                 self.paused_reason = 'Lane %s: %s. Stop rack use; drain queue, reconcile and restart.' % (lane['id'], error)
                 break
         return events
+
+
+def reconcile_remote_config(remote, config, queue, sampler=None, conflict_lane=None, conflict_error=''):
+    remote_lanes = remote.get('lanes') if isinstance(remote, dict) else None
+    if not isinstance(remote_lanes, list):
+        return dict(
+            changed=False,
+            config_changed=False,
+            updated_lanes=[],
+            dropped=0,
+            next_seq=queue.state['next_seq'],
+            summary='',
+        )
+    by_id = {}
+    active_revisions = {}
+    for item in remote_lanes:
+        lid = int(item['id'])
+        by_id[lid] = item
+        active_revisions[lid] = int(item['revision'])
+
+    devices = remote.get('devices')
+    device_id = config.get('device_id') if isinstance(config, dict) else None
+    if isinstance(devices, dict) and device_id is not None:
+        server_seq = int(devices.get(device_id, 0))
+    else:
+        server_seq = None
+
+    drop_lanes = set()
+    force_baseline_lanes = set()
+    err_lower = (conflict_error or '').lower()
+    if conflict_lane is not None and ('baseline mismatch' in err_lower or 'configuration changed' in err_lower):
+        drop_lanes.add(int(conflict_lane))
+        force_baseline_lanes.add(int(conflict_lane))
+
+    q_res = queue.reconcile(active_revisions, server_seq=server_seq, drop_lanes=drop_lanes)
+
+    config_changed = False
+    updated_lanes = []
+    details = []
+    for lane in config.get('lanes', []):
+        lid = int(lane['id'])
+        r = by_id.get(lid)
+        if r is None:
+            continue
+        old_rev = int(lane.get('revision', 0))
+        old_unit = float(lane.get('unit_g', 0.0))
+        old_base = float(lane.get('baseline_g', 0.0))
+        new_rev = int(r['revision'])
+        new_unit = float(r['unit_g'])
+        new_base = float(r['baseline_g'])
+        rev_changed = (new_rev != old_rev)
+        unit_changed = (abs(new_unit - old_unit) > 0.01)
+        base_changed = (abs(new_base - old_base) > 0.01)
+        if rev_changed or unit_changed or (lid in force_baseline_lanes and base_changed):
+            lane['revision'] = new_rev
+            lane['unit_g'] = new_unit
+            lane['baseline_g'] = new_base
+            config_changed = True
+            updated_lanes.append(lid)
+            details.append('Lane %s rev %s->%s (unit=%.1fg base=%.1fg)' % (
+                lid, old_rev, new_rev, new_unit, new_base
+            ))
+
+    if sampler is not None:
+        sampler.apply_remote_lanes(list(by_id.values()), force_baseline_lanes=force_baseline_lanes)
+
+    if q_res['changed']:
+        details.append('queue dropped=%s next_seq=%s' % (q_res['dropped'], q_res['next_seq']))
+
+    return dict(
+        changed=bool(config_changed or q_res['changed']),
+        config_changed=config_changed,
+        updated_lanes=updated_lanes,
+        dropped=q_res['dropped'],
+        next_seq=q_res['next_seq'],
+        summary='; '.join(details),
+    )
