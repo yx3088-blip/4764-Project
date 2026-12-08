@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d1f1a"/>
+      <stop offset="100%" stop-color="#164e63"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a7f3d0"/>
+      <stop offset="100%" stop-color="#2dd4bf"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="360" fill="url(#bg)"/>
+  <g opacity="0.14" stroke="#a7f3d0" fill="none">
+    <circle cx="240" cy="180" r="118" stroke-width="1.5" stroke-dasharray="6 6"/>
+    <circle cx="240" cy="180" r="152" stroke-width="1"/>
+  </g>
+  <circle cx="240" cy="180" r="76" fill="#0f2922" stroke="url(#ring)" stroke-width="4"/>
+  <text x="240" y="198" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="48" font-weight="700" fill="#ecfdf5" letter-spacing="3">YX</text>
+</svg>

@@ -1,0 +1,392 @@
+<!DOCTYPE HTML>
+<!--
+	Prologue by HTML5 UP
+	html5up.net | @n33co
+	Free for personal and commercial use under the CCA 3.0 license (html5up.net/license)
+-->
+<html lang="en">
+	<head>
+		<title>Columbia University EECS E4764 IoT Project Report #24 — Smart Pantry Rack</title>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="referrer" content="strict-origin-when-cross-origin" />
+		<!--[if lte IE 8]><script src="assets/js/ie/html5shiv.js"></script><![endif]-->
+		<link rel="stylesheet" href="assets/css/main.css" />
+		<link rel="stylesheet" href="assets/css/custom.css" />
+		<!--[if lte IE 8]><link rel="stylesheet" href="assets/css/ie8.css" /><![endif]-->
+		<!--[if lte IE 9]><link rel="stylesheet" href="assets/css/ie9.css" /><![endif]-->
+	</head>
+	<body>
+
+		<!-- Header -->
+			<div id="header">
+
+				<div class="top">
+
+					<!-- Logo -->
+						<div id="logo">
+							<h1 id="title">Smart Pantry Rack</h1>
+							<p>Columbia University <br>
+								EECS E4764 Fall '26 <br>
+								Artificial Intelligence of Things<br>
+								Team 24 Project Report
+							</p>
+						</div>
+
+					<!-- Nav -->
+						<nav id="nav">
+							<ul>
+								<li><a href="#top" id="top-link" class="skel-layers-ignoreHref"><span class="icon fa-home">Abstract</span></a></li>
+								<li><a href="#motivation" id="motivation-link" class="skel-layers-ignoreHref"><span class="icon fa-lightbulb-o">Motivation</span></a></li>
+								<li><a href="#system" id="system-link" class="skel-layers-ignoreHref"><span class="icon fa-cogs">System</span></a></li>
+								<li><a href="#results" id="results-link" class="skel-layers-ignoreHref"><span class="icon fa-bar-chart">Results</span></a></li>
+								<li><a href="#references" id="references-link" class="skel-layers-ignoreHref"><span class="icon fa-book">References</span></a></li>
+								<li><a href="#team" id="team-link" class="skel-layers-ignoreHref"><span class="icon fa-user">Our Team</span></a></li>
+								<li><a href="#contact" id="contact-link" class="skel-layers-ignoreHref"><span class="icon fa-envelope">Contact</span></a></li>
+							</ul>
+						</nav>
+
+				</div>
+
+				<div class="bottom">
+
+					<!-- Social Icons -->
+						<ul class="icons">
+							<li><a href="https://youtu.be/lqnBLmwWt04" target="_blank" rel="noopener noreferrer" class="icon fa-youtube-play"><span class="label">YouTube</span></a></li>
+							<li><a href="https://github.com/yx3088-blip/4764-Project" target="_blank" rel="noopener noreferrer" class="icon fa-github"><span class="label">Github</span></a></li>
+							<li><a href="#contact" class="icon fa-envelope"><span class="label">Email</span></a></li>
+						</ul>
+
+				</div>
+
+			</div>
+
+		<!-- Main -->
+			<div id="main">
+
+				<!-- Abstract / Intro -->
+					<section id="top" class="one dark cover">
+						<div class="container">
+
+							<span class="hero-kicker">Columbia University &middot; EECS E4764 Fall '26 &middot; Group 24</span>
+
+							<div class="video-wrapper" id="video-wrapper">
+								<iframe id="demo-video-frame" src="https://www.youtube.com/embed/lqnBLmwWt04" title="Smart Pantry Rack Demo Video" frameborder="0" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+							</div>
+							<p class="video-caption-bar" id="video-caption-bar">3-Minute Project Demo &middot; <a href="https://youtu.be/lqnBLmwWt04" target="_blank" rel="noopener noreferrer">Watch on YouTube</a> &middot; <a href="https://github.com/yx3088-blip/4764-Project" target="_blank" rel="noopener noreferrer">GitHub Repository</a></p>
+
+							<h2 class="alt">Smart Pantry Rack</h2>
+							<p class="hero-subtitle">A zero-friction AIoT nutrition &amp; inventory shelf combining dual-channel weight sensing, Apple Watch biometrics, and Gemini 3.5 Flash Lite.</p>
+
+							<div class="hero-abstract">
+								<strong>Abstract:</strong> Traditional diet-tracking apps suffer high abandonment because manual searching and logging create constant daily friction. <strong>Smart Pantry Rack</strong> moves the logging trigger directly onto the shelf using dual-channel HX711 load cells, an ESP32-S3 with offline flash queuing and Wi-Fi OTA sync, and automatic put-back reconciliation. A local Python + SQLite backend fuses shelf intake with Apple Watch biometrics, drives Gemini 3.5 Flash Lite label OCR and personalized coaching, and sends live guardrail alerts via <code>ntfy</code>.
+							</div>
+
+							<footer class="hero-actions">
+								<a href="#motivation" class="button scrolly">Explore Motivation</a>
+								<a href="https://github.com/yx3088-blip/4764-Project" target="_blank" rel="noopener noreferrer" class="button secondary">View Code on GitHub</a>
+							</footer>
+
+						</div>
+					</section>
+
+				<!-- Motivation -->
+					<section id="motivation" class="two">
+						<div class="container">
+
+							<header>
+								<h2>Motivation</h2>
+							</header>
+
+							<div class="prose">
+								<p>
+									Everyday beverage and snack choices strongly affect sleep, recovery, and metabolic health, yet manual food journaling consistently fails in practice. In a U.S. national survey by Krebs and Duncan (<em>JMIR mHealth &amp; uHealth</em>, 2015), <strong>45.7% of health app users quit</strong> due to high data-entry burden, and empirical HCI studies by Cordeiro et al. (<em>ACM CHI</em>, 2015) similarly found that entry barriers and negative nudges drive abandonment.
+								</p>
+								<p>
+									Even connected kitchen scales still require unlocking a phone, dismissing app splash screens, reconnecting Bluetooth, and searching menus (~14–16 s and 8 taps per drink). Smart Pantry Rack eliminates this loop by shifting the trigger directly to the shelf—registering a nutrition label once via camera OCR, passively logging grabs, and pairing intake with Apple Watch physiology.
+								</p>
+
+								<figure class="fig-card">
+									<img src="images/fig_motivation_friction.png" alt="Manual nutrition logging friction (8 taps, 16 seconds) contrasted against Smart Pantry Rack zero-tap shelf triggering" />
+									<figcaption>
+										<strong>Figure 1 &mdash; Manual Friction vs. Zero-Tap Shelf Trigger:</strong> Logging a single drink manually takes ~14–16 s and 8 taps, compared with passive 0-tap shelf sensing.
+									</figcaption>
+								</figure>
+							</div>
+
+						</div>
+					</section>
+
+				<!-- System -->
+					<section id="system" class="three">
+						<div class="container">
+
+							<header>
+								<h2>System</h2>
+							</header>
+
+							<div class="prose">
+								<h3>Architecture</h3>
+								<p>
+									Smart Pantry Rack separates deterministic sensing from AI reasoning: mass filtering, exact-once flash queuing, and inventory accounting run deterministically across the ESP32-S3 and local SQLite ledger, while Gemini 3.5 Flash Lite handles label OCR and biometric-aware synthesis alongside live <code>ntfy</code> mobile alerts.
+								</p>
+
+								<figure class="fig-card">
+									<img src="images/fig_architecture.png" alt="Four-stage end-to-end Smart Pantry Rack AIoT system architecture diagram" />
+									<figcaption>
+										<strong>Figure 2 &mdash; End-to-End AIoT Pipeline:</strong> Dual-channel edge sensing flows into the REST/SQLite backend, Apple Watch telemetry store, Gemini 3.5 Flash Lite layer, and responsive 5-tab dashboard.
+									</figcaption>
+								</figure>
+
+								<figure class="fig-card">
+									<img src="images/fig_protocol.png" alt="End-to-end edge bump filtering, offline flash replay, and Gemini live review protocol" />
+									<figcaption>
+										<strong>Figure 3 &mdash; Edge-to-Cloud Reliability Protocol:</strong> Accidental shelf bumps are filtered locally, Wi-Fi drops queue in flash for exact-once replay, and confirmed intake triggers live Gemini + wearable synthesis.
+									</figcaption>
+								</figure>
+
+								<h3>Technical Components</h3>
+								<ul>
+									<li><strong>Hardware &amp; Mechanical:</strong> Adafruit QT Py ESP32-S3, dual-channel HX711 ADCs with 5 kg load cells under acrylic bins, and custom 3D-printed mounts &amp; electronics enclosure.</li>
+									<li><strong>Embedded Firmware:</strong> Non-blocking dual-channel weight sensing with bump rejection, offline flash queuing, and Wi-Fi OTA configuration sync.</li>
+									<li><strong>Backend, Wearables &amp; AI:</strong> Lightweight Python + SQLite server fusing shelf events with Apple Watch biometrics to drive Gemini 3.5 Flash Lite label OCR and personalized coaching.</li>
+									<li><strong>Web Dashboard &amp; Alerts:</strong> 5-tab web app featuring Passive Auto-Log, a 24-hour biometric calendar, customizable guardrail rules, and real-time <code>ntfy</code> mobile notifications.</li>
+								</ul>
+
+								<h3>Prototype</h3>
+								<p>
+									The physical prototype pairs two clear organizer bins on 3D-printed load-cell mounts with a compact enclosure housing the QT Py ESP32-S3 and dual HX711 modules.
+								</p>
+
+								<div class="fig-grid-3">
+									<figure class="fig-card">
+										<img src="images/hw_side_studio.png" alt="Side profile of assembled Smart Pantry Rack showing dual 5 kg load cells, 3D-printed yellow cradles, and purple electronics box" />
+										<figcaption><strong>Side Profile:</strong> Dual 5 kg load cells flanking the isolated electronics enclosure.</figcaption>
+									</figure>
+									<figure class="fig-card">
+										<img src="images/hw_top_studio.png" alt="Top overhead view of two clear acrylic Smart Pantry organizer bins on custom 3D-printed mounts" />
+										<figcaption><strong>Top View:</strong> Two independent weighing lanes on 3D-printed cradles.</figcaption>
+									</figure>
+									<figure class="fig-card">
+										<img src="images/hw_closeup.jpg" alt="Hardware close-up of USB-C connected ESP32-S3 enclosure, HX711 wiring, and 3D-printed front cradle" />
+										<figcaption><strong>Wiring Close-up:</strong> QT Py ESP32-S3 and HX711 harness inside the enclosure.</figcaption>
+									</figure>
+								</div>
+							</div>
+
+						</div>
+					</section>
+
+				<!-- Results -->
+					<section id="results" class="two">
+						<div class="container">
+
+							<header>
+								<h2>Results</h2>
+							</header>
+
+							<div class="prose">
+								<p>
+									We validated Smart Pantry Rack across automated software tests, live dual-channel hardware telemetry with canned beverages, and end-to-end wearable fusion, Gemini coaching, and smartphone <code>ntfy</code> push alerts.
+								</p>
+
+								<div class="results-metrics">
+									<div class="metric-tile">
+										<strong>93 / 93 Pass</strong>
+										<span>Automated Python unit &amp; UI state tests passing.</span>
+									</div>
+									<div class="metric-tile">
+										<strong>&minus;22.4 k-counts</strong>
+										<span>Live Diet Coke grab verified on 80 SPS dual-channel hardware.</span>
+									</div>
+									<div class="metric-tile">
+										<strong>0 Lost Events</strong>
+										<span>Offline flash replay &amp; 120 s put-back auto-reconciliation.</span>
+									</div>
+									<div class="metric-tile">
+										<strong>92 Days Synced</strong>
+										<span>Apple Watch telemetry fused with Gemini &amp; live <code>ntfy</code> push.</span>
+									</div>
+								</div>
+
+								<figure class="fig-card">
+									<img src="images/usb_live_telemetry.png" alt="Smart Pantry USB Live Sensor panel showing -22.4 k-counts step response and Slot 01 Diet Coke / Slot 02 Ginger Water inventory" />
+									<figcaption>
+										<strong>Figure 4 &mdash; Live Hardware Telemetry:</strong> Real-time USB sensor trace capturing a Diet Coke removal while rejecting bump noise and updating Today's intake rings.
+									</figcaption>
+								</figure>
+
+								<figure class="fig-card">
+									<img src="images/ui_today_coach.png" alt="Smart Pantry Today dashboard showing Daily Shelf-to-Body Synthesis in Recovery Watch mode and Passive Auto-Log enabled" />
+									<figcaption>
+										<strong>Figure 5 &mdash; Passive Auto-Log &amp; Recovery Watch:</strong> Late caffeine intake triggers the cutoff guardrail and updates the Shelf-to-Body synthesis card automatically.
+									</figcaption>
+								</figure>
+
+								<figure class="fig-card">
+									<img src="images/ui_watch_gemini.png" alt="Gemini 3.5 Flash Lite Health Coach answering Ask Your Shelf question with Apple Watch Resting HR and HRV context" />
+									<figcaption>
+										<strong>Figure 6 &mdash; Grounded Gemini Coaching:</strong> <em>Ask Your Shelf</em> synthesizes Apple Watch RHR/HRV trends with live pantry stock for plain-English guidance.
+									</figcaption>
+								</figure>
+
+								<div class="fig-grid-2">
+									<figure class="fig-card">
+										<img src="images/ui_calendar_biometrics.png" alt="24-hour biometric calendar showing hourly Apple Watch heart rate chips alongside logged Diet Coke intake" />
+										<figcaption>
+											<strong>Figure 7a &mdash; 24h Biometric Calendar:</strong> Hourly Apple Watch heart rate overlaid with logged drinks and the caffeine cutoff line.
+										</figcaption>
+									</figure>
+									<figure class="fig-card">
+										<img src="images/ui_pantry_ocr.png" alt="My Pantry configuration screen showing Gemini Vision nutrition label OCR for Wegmans Ginger Sparkling Water" />
+										<figcaption>
+											<strong>Figure 7b &mdash; Label OCR &amp; Wi-Fi OTA:</strong> One-time Gemini Vision label scan updates slot nutrition and syncs to the shelf over Wi-Fi.
+										</figcaption>
+									</figure>
+								</div>
+
+								<figure class="fig-card">
+									<img src="images/ui_rules_ntfy.png" alt="Smart Pantry Settings tab showing Automation Rules, Web-UI ntfy push configuration, and live iPhone ntfy notifications" />
+									<figcaption>
+										<strong>Figure 8 &mdash; Automation Rules &amp; Live <code>ntfy</code> Alerts:</strong> Configurable thresholds dispatch real-time smartphone push notifications when guardrails trigger.
+									</figcaption>
+								</figure>
+
+								<p>
+									<em>Note:</em> Long-term multi-day thermal drift and 100-trial multi-lane benchmarks remain future work. Smart Pantry Rack is an academic AIoT prototype for personal wellness exploration only and does not provide medical advice, diagnosis, or treatment.
+								</p>
+							</div>
+
+						</div>
+					</section>
+
+				<!-- References -->
+					<section id="references" class="three">
+						<div class="container">
+
+							<header>
+								<h2>References</h2>
+							</header>
+
+							<ol class="ref-list">
+								<li>Krebs, P., &amp; Duncan, D. T. (2015). <em>Health App Use Among US Mobile Phone Owners: A National Survey</em>. JMIR mHealth and uHealth, 3(4), e101.</li>
+								<li>Cordeiro, F., Bales, E., Cherry, E., &amp; Fogarty, J. (2015). <em>Rethinking the Mobile Food Journal: Exploring Opportunities for Lightweight Photo-Based Capture</em>. Proceedings of ACM CHI 2015.</li>
+								<li>Cordeiro, F., Epstein, D. A., Thomaz, E., et al. (2015). <em>Barriers and Negative Nudges: Exploring Challenges in Food Journaling</em>. Proceedings of ACM CHI 2015.</li>
+								<li>Adafruit Industries. <em>Adafruit QT Py ESP32-S3 WiFi Dev Board Pinouts &amp; Hardware Guide (PID 5426)</em>. <a href="https://learn.adafruit.com/adafruit-qt-py-esp32-s3/pinouts" target="_blank" rel="noopener noreferrer">learn.adafruit.com/adafruit-qt-py-esp32-s3</a></li>
+								<li>Adafruit Industries. <em>Adafruit HX711 24-Bit ADC Breakout PCB Schematics &amp; Board Files (PID 5974)</em>. <a href="https://github.com/adafruit/Adafruit-HX711-24-bit-ADC-PCB" target="_blank" rel="noopener noreferrer">github.com/adafruit/Adafruit-HX711-24-bit-ADC-PCB</a></li>
+								<li>MicroPython Project. <em>MicroPython Firmware &amp; asyncio Documentation for ESP32-S3</em>. <a href="https://micropython.org/download/ESP32_GENERIC_S3/" target="_blank" rel="noopener noreferrer">micropython.org/download/ESP32_GENERIC_S3</a></li>
+								<li>Google AI for Developers. <em>Gemini API Multimodal Vision &amp; Structured Generation</em>. <a href="https://ai.google.dev/" target="_blank" rel="noopener noreferrer">ai.google.dev</a></li>
+								<li>Apple Inc. <em>Apple HealthKit Export &amp; Biometric Telemetry Reference</em>. <a href="https://developer.apple.com/documentation/healthkit" target="_blank" rel="noopener noreferrer">developer.apple.com/documentation/healthkit</a></li>
+								<li>Heckmann, P. <em>ntfy &mdash; HTTP-Based Pub-Sub Notification Service</em>. <a href="https://ntfy.sh/" target="_blank" rel="noopener noreferrer">ntfy.sh</a></li>
+								<li>Group 24 Smart Pantry Rack. <em>Complete Source Code, Parametric CAD, Firmware &amp; Documentation</em>. <a href="https://github.com/yx3088-blip/4764-Project" target="_blank" rel="noopener noreferrer">github.com/yx3088-blip/4764-Project</a></li>
+							</ol>
+
+						</div>
+					</section>
+
+				<!-- Our Team -->
+					<section id="team" class="two">
+						<div class="container">
+
+							<header>
+								<h2>Our Team</h2>
+							</header>
+
+							<div class="row">
+								<div class="4u 12u$(mobile)">
+									<article class="item team-card">
+										<a href="mailto:zd2407@columbia.edu" class="image fit"><img src="images/team_zd.svg" alt="Zibo Ding monogram portrait" /></a>
+										<header>
+											<h3>Zibo Ding</h3>
+											<p>zd2407</p>
+											<a href="mailto:zd2407@columbia.edu" class="team-email">zd2407@columbia.edu</a>
+										</header>
+									</article>
+								</div>
+								<div class="4u 12u$(mobile)">
+									<article class="item team-card">
+										<a href="mailto:dp3446@columbia.edu" class="image fit"><img src="images/team_dp.svg" alt="Dongming Piao monogram portrait" /></a>
+										<header>
+											<h3>Dongming Piao</h3>
+											<p>dp3446</p>
+											<a href="mailto:dp3446@columbia.edu" class="team-email">dp3446@columbia.edu</a>
+										</header>
+									</article>
+								</div>
+								<div class="4u$ 12u$(mobile)">
+									<article class="item team-card">
+										<a href="mailto:yx3088@columbia.edu" class="image fit"><img src="images/team_yx.svg" alt="Yucheng Xue monogram portrait" /></a>
+										<header>
+											<h3>Yucheng Xue</h3>
+											<p>yx3088</p>
+											<a href="mailto:yx3088@columbia.edu" class="team-email">yx3088@columbia.edu</a>
+										</header>
+									</article>
+								</div>
+							</div>
+
+						</div>
+					</section>
+
+				<!-- Contact -->
+					<section id="contact" class="four">
+						<div class="container">
+
+							<header>
+								<h2>Contact</h2>
+							</header>
+
+							<div class="contact-grid">
+								<div class="contact-card">
+									<strong>Zibo Ding:</strong> <a href="mailto:zd2407@columbia.edu">zd2407@columbia.edu</a><br>
+									<strong>Dongming Piao:</strong> <a href="mailto:dp3446@columbia.edu">dp3446@columbia.edu</a><br>
+									<strong>Yucheng Xue:</strong> <a href="mailto:yx3088@columbia.edu">yx3088@columbia.edu</a><br>
+									<strong>Project GitHub:</strong> <a href="https://github.com/yx3088-blip/4764-Project" target="_blank" rel="noopener noreferrer">github.com/yx3088-blip/4764-Project</a>
+								</div>
+								<div class="contact-card">
+									<strong>University:</strong> Columbia University &mdash; <a href="https://www.ee.columbia.edu/" target="_blank" rel="noopener noreferrer">Department of Electrical Engineering</a><br>
+									<strong>Course:</strong> EECS E4764 Fall '26 &mdash; Artificial Intelligence of Things (Group 24)<br>
+									<strong>Instructor:</strong> <a href="https://www.engineering.columbia.edu/faculty-staff/directory/xiaofan-fred-jiang" target="_blank" rel="noopener noreferrer">Professor Xiaofan (Fred) Jiang</a>
+								</div>
+							</div>
+
+						</div>
+					</section>
+
+			</div>
+
+		<!-- Footer -->
+			<div id="footer">
+
+				<!-- Copyright -->
+					<ul class="copyright">
+						<li>&copy; 2026 Smart Pantry Rack &middot; Columbia EECS E4764 Team 24 | All rights reserved.</li><li>Design: <a href="https://html5up.net" target="_blank" rel="noopener noreferrer">HTML5 UP</a></li>
+					</ul>
+
+			</div>
+
+		<!-- Scripts -->
+			<script src="assets/js/jquery.min.js"></script>
+			<script src="assets/js/jquery.scrolly.min.js"></script>
+			<script src="assets/js/jquery.scrollzer.min.js"></script>
+			<script src="assets/js/skel.min.js"></script>
+			<script src="assets/js/util.js"></script>
+			<!--[if lte IE 8]><script src="assets/js/ie/respond.min.js"></script><![endif]-->
+			<script src="assets/js/main.js"></script>
+			<script>
+				(function () {
+					if (window.location.protocol === 'file:') {
+						var wrap = document.getElementById('video-wrapper');
+						var bar = document.getElementById('video-caption-bar');
+						if (wrap) {
+							wrap.innerHTML = '<a href="https://youtu.be/lqnBLmwWt04" target="_blank" rel="noopener noreferrer" class="video-poster-link" title="Watch Smart Pantry Rack Demo on YouTube"><img src="images/video_poster.jpg" alt="Smart Pantry Rack 3-minute demo preview" /></a>';
+						}
+						if (bar) {
+							bar.innerHTML = 'Opened via local file:// (YouTube blocks inline embeds without HTTP Referer) &middot; <a href="https://youtu.be/lqnBLmwWt04" target="_blank" rel="noopener noreferrer">Watch on YouTube</a> &middot; <a href="https://github.com/yx3088-blip/4764-Project" target="_blank" rel="noopener noreferrer">GitHub Repository</a>';
+						}
+					}
+				})();
+			</script>
+
+	</body>
+</html>
